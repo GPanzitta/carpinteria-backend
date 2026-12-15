@@ -33,7 +33,7 @@ import {
   fusionarDespieceCompuesto,
 } from '../modena/evaluacion-tecnica.util';
 import { OptimizadorService } from '../optimizador/optimizador.service';
-import { CorteRequeridoInput } from '../optimizador/optimizador-corte.util';
+import { CorteRequeridoInput, type OpcionesOptimizacion } from '../optimizador/optimizador-corte.util';
 import { PanolService } from '../panol/panol.service';
 import { EventsGateway } from '../events/events.gateway';
 import { MailerService } from '../mensajes/mailer.service';
@@ -84,6 +84,74 @@ export class ObrasService {
     const cfg = await this.obtenerOCrearConfigPrecios(companyId);
     Object.assign(cfg, body, { companyId });
     return this.configRepo.save(cfg);
+  }
+
+  async actualizarDolarYSincronizar(
+    companyId: string,
+    dto: {
+      cotizacionUsd: number;
+      tipoDolar?: string;
+      monedaLista?: 'ARS' | 'USD';
+      precioKgAluminioUsd?: number;
+      precioM2VidrioSimpleUsd?: number;
+      precioM2DvhUsd?: number;
+      recalcularDesdeUsd?: boolean;
+      recalcularPresupuestosAbiertos?: boolean;
+    },
+  ) {
+    const cfg = await this.obtenerOCrearConfigPrecios(companyId);
+    const tc = Math.max(1, Number(dto.cotizacionUsd || cfg.cotizacionUsd || 1200));
+    const tcAnterior = Math.max(1, Number(cfg.cotizacionUsd || tc));
+
+    cfg.cotizacionUsd = tc;
+    if (dto.tipoDolar) cfg.tipoDolar = dto.tipoDolar;
+    if (dto.monedaLista) cfg.monedaLista = dto.monedaLista;
+    if (dto.precioKgAluminioUsd !== undefined) cfg.precioKgAluminioUsd = Number(dto.precioKgAluminioUsd);
+    if (dto.precioM2VidrioSimpleUsd !== undefined) cfg.precioM2VidrioSimpleUsd = Number(dto.precioM2VidrioSimpleUsd);
+    if (dto.precioM2DvhUsd !== undefined) cfg.precioM2DvhUsd = Number(dto.precioM2DvhUsd);
+    cfg.ultimaActualizacionUsd = new Date();
+
+    if (dto.recalcularDesdeUsd !== false) {
+      cfg.precioKgAluminioBase = Math.round(Number(cfg.precioKgAluminioUsd || 9.58) * tc * 100) / 100;
+      cfg.precioM2VidrioSimple = Math.round(Number(cfg.precioM2VidrioSimpleUsd || 35) * tc * 100) / 100;
+      cfg.precioM2Dvh = Math.round(Number(cfg.precioM2DvhUsd || 81.67) * tc * 100) / 100;
+
+      // Actualizar vidrios de la tabla según proporción o USD
+      const factorTc = tc / tcAnterior;
+      const vidrios = await this.vidrioRepo.find({ where: { companyId, activo: true } });
+      for (const v of vidrios) {
+        if (v.codigo === 'DVH-4+9+4') v.precioM2 = cfg.precioM2Dvh;
+        else if (v.codigo === 'FLOAT-4') v.precioM2 = cfg.precioM2VidrioSimple;
+        else if (Math.abs(factorTc - 1) > 0.001) v.precioM2 = Math.round(Number(v.precioM2) * factorTc * 100) / 100;
+      }
+      if (vidrios.length) await this.vidrioRepo.save(vidrios);
+
+      // Si hay perfiles con override especial, escalarlos por la variación del dólar cuando corresponda
+      if (Math.abs(factorTc - 1) > 0.001) {
+        const perfiles = await this.perfilRepo.find({ where: { companyId } });
+        const conOv = perfiles.filter((p) => p.precioKgOverride !== null && Number(p.precioKgOverride) > 0);
+        for (const p of conOv) {
+          p.precioKgOverride = Math.round(Number(p.precioKgOverride) * factorTc * 100) / 100;
+        }
+        if (conOv.length) await this.perfilRepo.save(conOv, { chunk: 100 });
+      }
+    }
+
+    await this.configRepo.save(cfg);
+
+    let obrasRecalculadas = 0;
+    if (dto.recalcularPresupuestosAbiertos) {
+      const abiertas = await this.obraRepo.find({ where: { companyId, estado: 'PRESUPUESTO' }, select: ['id'] });
+      for (const o of abiertas) {
+        await this.recalcularPreciosObra(companyId, o.id);
+        obrasRecalculadas++;
+      }
+    }
+
+    return {
+      config: cfg,
+      obrasRecalculadas,
+    };
   }
 
   private factorLinea(linea?: string): number {
@@ -1383,7 +1451,7 @@ export class ObrasService {
     return items;
   }
 
-  async optimizarObra(companyId: string, obraId: string) {
+  async optimizarObra(companyId: string, obraId: string, opciones: OpcionesOptimizacion = {}) {
     const obra = await this.obtenerObra(companyId, obraId);
     const cfg = await this.obtenerOCrearConfigPrecios(companyId);
     const cortes = this.recolectarCortesObra(obra);
@@ -1392,7 +1460,13 @@ export class ObrasService {
     const opt = await this.optimizadorService.simularConRetazosPanol(
       companyId,
       cortes,
-      { largoBarraMm: cfg.largoBarraDefaultMm, kerfMm: cfg.kerfDiscoMm },
+      {
+        largoBarraMm: cfg.largoBarraDefaultMm,
+        kerfMm: cfg.kerfDiscoMm,
+        precioKgAluminioBase: Number(cfg.precioKgAluminioBase || 11500),
+        compararEstrategias: true,
+        ...opciones,
+      },
       true,
     );
     obra.resumenOptimizacionJson = opt as any;
@@ -1417,13 +1491,18 @@ export class ObrasService {
     const opt = await this.optimizadorService.simularConRetazosPanol(
       companyId,
       cortes,
-      { largoBarraMm: cfg.largoBarraDefaultMm, kerfMm: cfg.kerfDiscoMm },
+      {
+        largoBarraMm: cfg.largoBarraDefaultMm,
+        kerfMm: cfg.kerfDiscoMm,
+        precioKgAluminioBase: Number(cfg.precioKgAluminioBase || 11500),
+        compararEstrategias: true,
+      },
       true,
     );
 
     if (obra.estado === 'PRESUPUESTO') {
       // Consumir retazos reutilizados
-      await this.panolService.marcarRetazosConsumidos(companyId, opt.retazosConsumidosIds);
+      await this.panolService.marcarRetazosConsumidos(companyId, opt.retazosConsumidosIds, obra.id);
 
       // Descontar barras nuevas del pañol por perfil/color
       for (const g of opt.grupos) {

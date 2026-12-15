@@ -15,6 +15,7 @@ import {
   PERFILES_EXTRUSORAS_EXTRA,
   obtenerRolesSistema,
 } from './catalogos-extrusoras';
+import { generarDxfAbertura, type DxfAberturaInput } from './dxf-export.util';
 
 const VIDRIOS_DEFAULTS: Array<Partial<VidrioCarpinteria>> = [
   { codigo: 'FLOAT-4', descripcion: 'Float Incoloro 4 mm', tipo: 'SIMPLE', espesorMm: 4, precioM2: 42000, transmitanciaU: 5.8, aislacionDb: 28 },
@@ -125,6 +126,178 @@ export class ModenaService {
     if (dto.precioKgOverride !== undefined) item.precioKgOverride = dto.precioKgOverride;
     if (dto.largoBarraMm !== undefined) item.largoBarraMm = dto.largoBarraMm;
     return this.perfilRepo.save(item);
+  }
+
+  private parseCsvFilas(csvTexto: string) {
+    const lines = String(csvTexto || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) return [];
+    const sep = lines[0].includes(';') ? ';' : lines[0].includes('\t') ? '\t' : ',';
+    const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase());
+    const hasHeader = headers.some((h) => h.includes('cod') || h.includes('precio') || h.includes('barra') || h.includes('desc'));
+    const startIdx = hasHeader ? 1 : 0;
+    const out: any[] = [];
+    for (let i = startIdx; i < lines.length; i++) {
+      const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+      if (!cols[0]) continue;
+      if (hasHeader) {
+        const row: any = {};
+        headers.forEach((h, idx) => {
+          const val = cols[idx];
+          if (h.includes('cod')) row.codigo = val;
+          else if (h.includes('desc')) row.descripcion = val;
+          else if (h.includes('extrus')) row.extrusora = val;
+          else if (h.includes('lin')) row.linea = val;
+          else if (h.includes('peso') || h.includes('kg/m') || h.includes('kgm')) row.pesoKgMetro = Number(String(val || '').replace(',', '.'));
+          else if (h.includes('largo') || h.includes('barra_mm')) row.largoBarraMm = Number(val || 6000);
+          else if (h.includes('metro') || h.includes('$/m')) row.precioMetro = Number(String(val || '').replace(',', '.'));
+          else if (h.includes('barra')) row.precioBarra = Number(String(val || '').replace(',', '.'));
+          else if (h.includes('precio') || h.includes('kg') || h.includes('valor')) row.precioKg = Number(String(val || '').replace(',', '.'));
+        });
+        if (row.codigo) out.push(row);
+      } else {
+        out.push({
+          codigo: cols[0],
+          descripcion: cols[1] || undefined,
+          precioKg: Number(String(cols[2] || '').replace(',', '.')),
+          linea: cols[3] || undefined,
+        });
+      }
+    }
+    return out;
+  }
+
+  async importarPerfilesMasivo(
+    companyId: string,
+    dto: {
+      dryRun?: boolean;
+      monedaOrigen?: 'ARS' | 'USD';
+      cotizacionUsd?: number;
+      filas?: Array<{
+        codigo: string;
+        descripcion?: string;
+        extrusora?: string;
+        linea?: string;
+        pesoKgMetro?: number;
+        largoBarraMm?: number;
+        precioKg?: number;
+        precioBarra?: number;
+        precioMetro?: number;
+      }>;
+      csvTexto?: string;
+    },
+  ) {
+    await this.asegurarPerfilesEmpresa(companyId);
+    const filasIn = dto.filas?.length ? dto.filas : dto.csvTexto ? this.parseCsvFilas(dto.csvTexto) : [];
+    const tc = dto.monedaOrigen === 'USD' ? Math.max(1, Number(dto.cotizacionUsd || 1200)) : 1;
+    const existentes = await this.perfilRepo.find({ where: { companyId } });
+    const byKey = new Map<string, PerfilAluminio>();
+    const byCode = new Map<string, PerfilAluminio>();
+    for (const e of existentes) {
+      byKey.set(`${(e.linea || 'MODENA').toUpperCase()}::${e.codigo.toUpperCase()}`, e);
+      if (!byCode.has(e.codigo.toUpperCase())) byCode.set(e.codigo.toUpperCase(), e);
+    }
+
+    const detalle: any[] = [];
+    const aGuardar: PerfilAluminio[] = [];
+    let coincidencias = 0;
+    let nuevos = 0;
+    let sinPrecio = 0;
+
+    for (const raw of filasIn) {
+      const cod = String(raw.codigo || '').trim();
+      if (!cod) continue;
+      const linUp = raw.linea ? String(raw.linea).trim().toUpperCase() : '';
+      const existente = (linUp ? byKey.get(`${linUp}::${cod.toUpperCase()}`) : undefined) || byCode.get(cod.toUpperCase());
+      const kgM = Number(raw.pesoKgMetro || existente?.pesoKgMetro || 0.85);
+      const largoMm = Number(raw.largoBarraMm || existente?.largoBarraMm || 6000);
+
+      let nuevoPrecioKg: number | null = null;
+      if (raw.precioKg !== undefined && Number(raw.precioKg) > 0) {
+        nuevoPrecioKg = Number(raw.precioKg) * tc;
+      } else if (raw.precioBarra !== undefined && Number(raw.precioBarra) > 0 && kgM > 0) {
+        nuevoPrecioKg = (Number(raw.precioBarra) * tc) / (kgM * (largoMm / 1000));
+      } else if (raw.precioMetro !== undefined && Number(raw.precioMetro) > 0 && kgM > 0) {
+        nuevoPrecioKg = (Number(raw.precioMetro) * tc) / kgM;
+      }
+      if (nuevoPrecioKg === null || !Number.isFinite(nuevoPrecioKg)) {
+        sinPrecio++;
+        detalle.push({ codigo: cod, linea: linUp || existente?.linea || '-', accion: 'OMITIDO_SIN_PRECIO' });
+        continue;
+      }
+      nuevoPrecioKg = Math.round(nuevoPrecioKg * 100) / 100;
+
+      if (existente) {
+        coincidencias++;
+        const ant = existente.precioKgOverride !== null ? Number(existente.precioKgOverride) : null;
+        const variacionPct = ant && ant > 0 ? Math.round(((nuevoPrecioKg - ant) / ant) * 1000) / 10 : null;
+        detalle.push({
+          codigo: existente.codigo,
+          descripcion: raw.descripcion || existente.descripcion,
+          extrusora: existente.extrusora,
+          linea: existente.linea,
+          precioAnterior: ant,
+          precioNuevo: nuevoPrecioKg,
+          variacionPct,
+          accion: 'ACTUALIZAR',
+        });
+        if (!dto.dryRun) {
+          existente.precioKgOverride = nuevoPrecioKg;
+          if (raw.descripcion) existente.descripcion = raw.descripcion;
+          if (raw.largoBarraMm && raw.largoBarraMm >= 1000) existente.largoBarraMm = Math.round(raw.largoBarraMm);
+          aGuardar.push(existente);
+        }
+      } else {
+        nuevos++;
+        const lineaNueva = linUp || 'CUSTOM';
+        const extNueva = (raw.extrusora || 'CUSTOM').toUpperCase();
+        detalle.push({
+          codigo: cod,
+          descripcion: raw.descripcion || `Perfil ${cod}`,
+          extrusora: extNueva,
+          linea: lineaNueva,
+          precioAnterior: null,
+          precioNuevo: nuevoPrecioKg,
+          variacionPct: null,
+          accion: 'CREAR',
+        });
+        if (!dto.dryRun) {
+          const creado = this.perfilRepo.create({
+            companyId,
+            codigo: cod,
+            descripcion: raw.descripcion || `Perfil ${cod}`,
+            extrusora: extNueva,
+            linea: lineaNueva,
+            categoria: 'MARCO',
+            pesoKgMetro: kgM,
+            largoBarraMm: largoMm,
+            precioKgOverride: nuevoPrecioKg,
+            activo: true,
+          });
+          aGuardar.push(creado);
+        }
+      }
+    }
+
+    if (!dto.dryRun && aGuardar.length > 0) {
+      await this.perfilRepo.save(aGuardar, { chunk: 100 });
+    }
+
+    return {
+      aplicada: !dto.dryRun,
+      totalLeidas: filasIn.length,
+      coincidencias,
+      nuevos,
+      sinPrecio,
+      guardados: !dto.dryRun ? aGuardar.length : 0,
+      detalle,
+    };
+  }
+
+  generarDxfSingle(dto: DxfAberturaInput): string {
+    return generarDxfAbertura(dto);
   }
 
   async listarAccesorios(companyId: string) {

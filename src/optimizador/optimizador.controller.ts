@@ -42,12 +42,13 @@ export class OptimizadorController {
   @Post('lote-obras')
   loteObras(
     @GetUser() user: User,
-    @Body() body: { obraIds: string[]; usarRetazosPanol?: boolean },
+    @Body() body: { obraIds: string[]; usarRetazosPanol?: boolean; opciones?: OpcionesOptimizacion },
   ) {
     return this.optimizadorService.simularLoteMultiObra(
       user.companyId!,
       body.obraIds ?? [],
       body.usarRetazosPanol !== false,
+      body.opciones ?? {},
     );
   }
 

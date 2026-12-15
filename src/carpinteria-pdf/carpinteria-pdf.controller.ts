@@ -7,6 +7,7 @@ import { User } from '../auth/entities/user.entity';
 import { ObrasService } from '../obras/obras.service';
 import { CompaniesService } from '../companies/companies.service';
 import { CarpinteriaPdfService, type TipoPdfCarpinteria } from './carpinteria-pdf.service';
+import { generarDxfObra } from '../modena/dxf-export.util';
 
 @Controller('carpinteria-pdf')
 @Auth()
@@ -106,6 +107,64 @@ export class CarpinteriaPdfController {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="Presupuesto-Rapido-${tipo}.pdf"`);
     res.send(pdf);
+  }
+
+  @Post('preview-dxf')
+  async previewDxf(@GetUser() user: User, @Body() body: any, @Res() res: Response) {
+    const obraVirtual = await this.obrasService.armarObraVirtualExpress(user.companyId!, body || {});
+    const dxf = generarDxfObra({
+      codigoObra: obraVirtual.codigo || 'PRESUPUESTO',
+      nombreObra: obraVirtual.nombreObra || 'Presupuesto Express',
+      clienteNombre: obraVirtual.clienteNombre,
+      aberturas: (obraVirtual.aberturas || []).map((a) => ({
+        etiqueta: a.etiqueta,
+        ubicacionObra: a.ubicacionObra || undefined,
+        tipologia: a.tipologia as any,
+        lineaSistema: (a.despieceJson as any)?.personalizacion?.lineaSistema || 'MODENA',
+        anchoMm: a.anchoMm,
+        altoMm: a.altoMm,
+        colorAluminio: a.colorAluminio,
+        tipoVidrio: a.tipoVidrio,
+        composicionVidrio: a.composicionVidrio,
+        conPremarco: a.conPremarco,
+        conTravesano: a.conTravesano,
+        osciloBatiente: a.osciloBatiente,
+      })),
+    });
+    res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Presupuesto-Express.dxf"');
+    res.send(dxf);
+  }
+
+  @Get(':obraId/dxf')
+  async descargarObraDxf(
+    @GetUser() user: User,
+    @Param('obraId', ParseUUIDPipe) obraId: string,
+    @Res() res: Response,
+  ) {
+    const obra = await this.obrasService.obtenerObra(user.companyId!, obraId);
+    const dxf = generarDxfObra({
+      codigoObra: obra.codigo,
+      nombreObra: obra.nombreObra,
+      clienteNombre: obra.clienteNombre,
+      aberturas: (obra.aberturas || []).map((a) => ({
+        etiqueta: a.etiqueta,
+        ubicacionObra: a.ubicacionObra || undefined,
+        tipologia: a.tipologia as any,
+        lineaSistema: (a.despieceJson as any)?.personalizacion?.lineaSistema || 'MODENA',
+        anchoMm: a.anchoMm,
+        altoMm: a.altoMm,
+        colorAluminio: a.colorAluminio,
+        tipoVidrio: a.tipoVidrio,
+        composicionVidrio: a.composicionVidrio,
+        conPremarco: a.conPremarco,
+        conTravesano: a.conTravesano,
+        osciloBatiente: a.osciloBatiente,
+      })),
+    });
+    res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${obra.codigo}-planos-CAD.dxf"`);
+    res.send(dxf);
   }
 
   @Get(':obraId/:tipo')

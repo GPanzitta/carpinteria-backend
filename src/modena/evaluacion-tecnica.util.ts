@@ -109,13 +109,16 @@ export function evaluarEficienciaTermicaAcustica(input: {
     uw <= 1.85 ? 'A+' : uw <= 2.25 ? 'A' : uw <= 3.0 ? 'B' : uw <= 4.0 ? 'C' : 'D';
 
   const baseDb = dbBaseVidrio(tipoVidrio, input.composicionVidrio);
-  const esAltaPrestacion = ['MODENA_RPT', 'A30_NEW', 'HYDRO_HA62', 'ALCEMAR_MEDITERRANEA', 'FEXA_PATAGONIA'].includes(lineaKey);
-  const ajusteLineaDb = esAltaPrestacion ? 2 : lineaKey === 'HERRERO' ? -2 : 0;
+  const esAltaPrestacion = ['MODENA_RPT', 'A30_NEW', 'A40', 'PVC_PRIME', 'PVC_ECOLIFE', 'HYDRO_HA62', 'ALCEMAR_MEDITERRANEA', 'FEXA_PATAGONIA'].includes(lineaKey);
+  const ajusteLineaDb = lineaKey === 'PVC_ECOLIFE' || lineaKey === 'A40' ? 3 : esAltaPrestacion ? 2 : lineaKey === 'HERRERO' ? -2 : 0;
   const ajusteSistemaDb = esFijo ? 3 : esCorrediza ? -1 : input.osciloBatiente ? 2 : 1;
   const ajustePersianaDb = input.persianaCajon ? 1 : 0;
   const aislacionAcusticaDb = Math.max(22, Math.min(44, baseDb + ajusteLineaDb + ajusteSistemaDb + ajustePersianaDb));
 
   const mapaHermeticidad: Record<LineaSistemaAluminio, number> = {
+    PVC_ECOLIFE: 96,
+    A40: 95,
+    PVC_PRIME: 94,
     A30_NEW: 92,
     HYDRO_HA62: 91,
     MODENA_RPT: 90,

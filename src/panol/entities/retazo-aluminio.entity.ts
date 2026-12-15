@@ -27,6 +27,21 @@ export class RetazoAluminio {
   @Column({ type: 'uuid', nullable: true })
   obraOrigenId: string | null;
 
+  @Column({ type: 'uuid', nullable: true })
+  obraReservadaId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  obraConsumidaId: string | null;
+
+  @Column({ type: 'varchar', length: 20, default: 'DISPONIBLE' })
+  estado: 'DISPONIBLE' | 'RESERVADO' | 'CONSUMIDO';
+
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  lineaSistema: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  observaciones: string | null;
+
   @Column({ type: 'boolean', default: true })
   disponible: boolean;
 

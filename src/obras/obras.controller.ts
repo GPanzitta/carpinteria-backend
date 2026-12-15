@@ -4,6 +4,7 @@ import { GetUser } from '../auth/decorators/get-user.decorator';
 import { User } from '../auth/entities/user.entity';
 import { ObrasService } from './obras.service';
 import type { CalculoAberturaInput } from '../modena/motor-modena.util';
+import type { OpcionesOptimizacion } from '../optimizador/optimizador-corte.util';
 import type { EstadoFabricacionAbertura } from './entities/abertura-obra.entity';
 
 @Controller('obras')
@@ -19,6 +20,11 @@ export class ObrasController {
   @Patch('config-precios')
   updateConfigPrecios(@GetUser() user: User, @Body() body: any) {
     return this.obrasService.actualizarConfigPrecios(user.companyId!, body);
+  }
+
+  @Post('actualizar-dolar')
+  actualizarDolar(@GetUser() user: User, @Body() body: any) {
+    return this.obrasService.actualizarDolarYSincronizar(user.companyId!, body);
   }
 
   @Get('monitor-planta')
@@ -116,8 +122,8 @@ export class ObrasController {
   }
 
   @Post(':id/optimizar')
-  optimizar(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
-    return this.obrasService.optimizarObra(user.companyId!, id);
+  optimizar(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() body?: OpcionesOptimizacion) {
+    return this.obrasService.optimizarObra(user.companyId!, id, body || {});
   }
 
   @Post(':id/aprobar')

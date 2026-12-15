@@ -29,6 +29,24 @@ export class ConfigPreciosCarpinteria {
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 1200 })
   cotizacionUsd: number;
 
+  @Column({ type: 'varchar', length: 10, default: 'ARS' })
+  monedaLista: 'ARS' | 'USD';
+
+  @Column({ type: 'varchar', length: 30, default: 'MANUAL' })
+  tipoDolar: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 3, default: 9.58 })
+  precioKgAluminioUsd: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 35 })
+  precioM2VidrioSimpleUsd: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, default: 81.67 })
+  precioM2DvhUsd: number;
+
+  @Column({ type: 'timestamp', nullable: true })
+  ultimaActualizacionUsd: Date | null;
+
   @Column({ type: 'int', default: 6000 })
   largoBarraDefaultMm: number;
 

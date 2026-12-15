@@ -27,7 +27,16 @@ export class OptimizadorService {
     opciones: OpcionesOptimizacion = {},
     usarRetazosPanol = true,
   ): Promise<ResultadoOptimizacionObra> {
-    const retazos = usarRetazosPanol ? await this.panolService.listarRetazos(companyId, true) : [];
+    const [retazos, stockBarras] = await Promise.all([
+      usarRetazosPanol ? this.panolService.listarRetazos(companyId, true) : Promise.resolve([]),
+      this.panolService.listarBarras(companyId),
+    ]);
+    const largosAlternativosStock = stockBarras
+      .map((b) => Number(b.largoAlternativoMm || 0))
+      .filter((x) => x >= 1500);
+    const largosMerge = Array.from(
+      new Set([...(opciones.largosAlternativosMm || []), ...largosAlternativosStock]),
+    );
     return optimizarCortes1D(
       cortes,
       retazos.map((r) => ({
@@ -36,8 +45,12 @@ export class OptimizadorService {
         codigoPerfil: r.codigoPerfil,
         colorAluminio: r.colorAluminio,
         largoMm: r.largoMm,
+        ubicacionRack: r.ubicacionRack,
       })),
-      opciones,
+      {
+        ...opciones,
+        ...(largosMerge.length ? { largosAlternativosMm: largosMerge } : {}),
+      },
     );
   }
 
@@ -45,12 +58,13 @@ export class OptimizadorService {
     companyId: string,
     obraIds: string[],
     usarRetazosPanol = true,
+    opciones: OpcionesOptimizacion = {},
   ) {
     if (!obraIds?.length) {
       return {
         obrasIncluidas: [],
         totalCortes: 0,
-        resultado: await this.simularConRetazosPanol(companyId, [], {}, usarRetazosPanol),
+        resultado: await this.simularConRetazosPanol(companyId, [], { compararEstrategias: true, ...opciones }, usarRetazosPanol),
       };
     }
 
@@ -80,7 +94,12 @@ export class OptimizadorService {
       }
     }
 
-    const resultado = await this.simularConRetazosPanol(companyId, cortes, {}, usarRetazosPanol);
+    const resultado = await this.simularConRetazosPanol(
+      companyId,
+      cortes,
+      { compararEstrategias: true, ...opciones },
+      usarRetazosPanol,
+    );
     return {
       obrasIncluidas: obras.map((o) => ({ id: o.id, codigo: o.codigo, nombreObra: o.nombreObra })),
       totalCortes: cortes.reduce((s, c) => s + c.cantidad, 0),

@@ -24,6 +24,15 @@ export class StockPerfil {
   @Column({ type: 'varchar', length: 80, nullable: true })
   ubicacionRack: string | null;
 
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  lineaSistema: string | null;
+
+  @Column({ type: 'int', default: 2 })
+  stockMinimoBarras: number;
+
+  @Column({ type: 'int', nullable: true })
+  largoAlternativoMm: number | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

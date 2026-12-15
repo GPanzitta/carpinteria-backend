@@ -676,6 +676,11 @@ export function calcularDespieceModena(raw: CalculoAberturaInput): DespieceAbert
     });
   }
 
+  if (lineaSistema === 'PVC_PRIME' || lineaSistema === 'PVC_ECOLIFE') {
+    const codAcero = lineaSistema === 'PVC_PRIME' ? '92009' : '92028';
+    addPerfil(codAcero, 'Refuerzo interior acero galvanizado PVC (marco/hojas)', 4, Math.max(A, H) - 140, '90-90');
+    refuerzosAplicados.push(`Refuerzo interior de acero galvanizado (${codAcero}) incluido automáticamente para carpintería PVC (barra 5800 mm).`);
+  }
   const pesoAluminioPorUnidadKg = round2(perfiles.reduce((acc, p) => acc + p.pesoTotalKg, 0));
   const pesoVidrioPorUnidadKg = round2(vidrios.reduce((acc, v) => acc + v.pesoTotalKg, 0));
   const pesoTotalObraKg = round2((pesoAluminioPorUnidadKg + pesoVidrioPorUnidadKg) * qty);

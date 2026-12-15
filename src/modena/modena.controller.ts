@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 import { User } from '../auth/entities/user.entity';
@@ -32,6 +32,18 @@ export class ModenaController {
     @Body() body: { precioKgOverride?: number | null; largoBarraMm?: number; linea?: string },
   ) {
     return this.modenaService.actualizarPerfil(user.companyId!, codigo, body);
+  }
+
+  @Post('perfiles/importar-masivo')
+  importarPerfilesMasivo(@GetUser() user: User, @Body() body: any) {
+    return this.modenaService.importarPerfilesMasivo(user.companyId!, body || {});
+  }
+
+  @Post('exportar-dxf')
+  @Header('Content-Type', 'application/dxf; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="abertura-cad.dxf"')
+  exportarDxf(@Body() body: any) {
+    return this.modenaService.generarDxfSingle(body || {});
   }
 
   @Get('accesorios')

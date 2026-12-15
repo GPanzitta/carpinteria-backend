@@ -72,6 +72,47 @@ describe('Optimizador de Corte 1D y Banco de Retazos', () => {
     expect(gAlcemar?.planBarras[0].largoInicialMm).toBe(6150);
     expect(res.totalBarrasNuevas).toBe(2);
   });
+
+  it('optimiza con despunte inicial, largos alternativos, compara estrategias y genera patrones + secuencia tronzadora', () => {
+    const res = optimizarCortes1D(
+      [
+        {
+          etiquetaAbertura: 'V-01',
+          codigoPerfil: '6200',
+          colorAluminio: 'Blanco Pintado',
+          medidaMm: 1400,
+          corte: '45-45',
+          cantidad: 3,
+        },
+        {
+          etiquetaAbertura: 'V-02',
+          codigoPerfil: '6200',
+          colorAluminio: 'Blanco Pintado',
+          medidaMm: 1400,
+          corte: '45-45',
+          cantidad: 3,
+        },
+      ],
+      [],
+      {
+        largoBarraMm: 6000,
+        largosAlternativosMm: [4500],
+        kerfMm: 4,
+        perdidaInglete45Mm: 6,
+        despunteMm: 15,
+        compararEstrategias: true,
+        estrategia: 'BEST_FIT',
+      },
+    );
+
+    const grupo = res.grupos[0];
+    expect(grupo.planBarras[0].despunteMm).toBe(15);
+    // Primera barra de 6000 mm carga 4x1400; las 2 piezas restantes (~2816 mm) eligen barra alternativa 4500 mm
+    expect(grupo.planBarras.some((b) => b.largoInicialMm === 4500)).toBe(true);
+    expect(grupo.patronesRepetidos.length).toBeGreaterThan(0);
+    expect(res.secuenciaTronzadora.length).toBeGreaterThan(0);
+    expect(res.comparativaEstrategias?.length).toBe(3);
+  });
 });
 
 describe('Optimizador de Corte 2D de Planchas de Vidrio', () => {

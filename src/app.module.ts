@@ -32,6 +32,7 @@ import { CarpinteriaPdfModule } from './carpinteria-pdf/carpinteria-pdf.module';
 import { PortalObraModule } from './portal-obra/portal-obra.module';
 import { OperacionesModule } from './operaciones/operaciones.module';
 import { PostventaModule } from './postventa/postventa.module';
+import { FacturacionModule } from './facturacion/facturacion.module';
 
 @Module({
   imports: [
@@ -88,6 +89,7 @@ import { PostventaModule } from './postventa/postventa.module';
     PortalObraModule,
     OperacionesModule,
     PostventaModule,
+    FacturacionModule,
   ],
   controllers: [AppController],
   providers: [

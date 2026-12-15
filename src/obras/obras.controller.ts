@@ -56,6 +56,22 @@ export class ObrasController {
     return this.obrasService.obtenerPlanificacionCapacidad(user.companyId!);
   }
 
+  @Post('cotizar-item')
+  cotizarItem(@GetUser() user: User, @Body() body: any) {
+    return this.obrasService.cotizarItemParaPortal(user.companyId!, {
+      ...body,
+      tipologia: String(body?.tipologia || 'VCDVH').toUpperCase(),
+      anchoMm: Number(body?.anchoMm || 1500),
+      altoMm: Number(body?.altoMm || 1100),
+      cantidad: 1,
+    });
+  }
+
+  @Post('preview-whatsapp')
+  previewWhatsapp(@GetUser() user: User, @Body() body: any) {
+    return this.obrasService.previewWhatsappExpress(user.companyId!, body);
+  }
+
   @Get('despacho/caballetes')
   despachoCaballetes(@GetUser() user: User) {
     return this.obrasService.obtenerCaballetesDespacho(user.companyId!);

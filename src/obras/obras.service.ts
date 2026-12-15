@@ -540,6 +540,155 @@ export class ObrasService {
     return obraVirtual;
   }
 
+  async armarObraVirtualExpress(
+    companyId: string,
+    dto: {
+      nombreObra?: string;
+      clienteNombre?: string;
+      direccionObra?: string;
+      observaciones?: string;
+      datosSolicitudJson?: Record<string, any>;
+      aberturas: any[];
+    },
+  ): Promise<Obra> {
+    const obraVirtual = new Obra();
+    obraVirtual.id = 'preview-express';
+    obraVirtual.companyId = companyId;
+    obraVirtual.codigo = 'BORRADOR';
+    obraVirtual.nombreObra = dto.nombreObra?.trim() || 'Presupuesto Rápido Módena';
+    obraVirtual.clienteNombre = dto.clienteNombre?.trim() || 'Cliente (Borrador sin asignar)';
+    obraVirtual.direccionObra = dto.direccionObra?.trim() || 'A confirmar';
+    obraVirtual.observaciones = dto.observaciones?.trim() || null;
+    obraVirtual.estado = 'PRESUPUESTO';
+    obraVirtual.senaRecibida = 0;
+
+    const aberturas: AberturaObra[] = [];
+    let precioSum = 0;
+    let costoSum = 0;
+    let pesoSum = 0;
+    let areaSum = 0;
+
+    for (let idx = 0; idx < (dto.aberturas ?? []).length; idx++) {
+      const a = dto.aberturas[idx];
+      const cant = Math.max(1, Number(a.cantidad || 1));
+      const tip = String(a.tipologia || 'VCDVH').toUpperCase() as TipologiaModena;
+      const tipoVidrio: 'SIMPLE' | 'DVH' = a.tipoVidrio === 'SIMPLE' ? 'SIMPLE' : 'DVH';
+      const payload = {
+        tipologia: tip,
+        anchoMm: Number(a.anchoMm || 1500),
+        altoMm: Number(a.altoMm || 1100),
+        cantidad: 1,
+        tipoVidrio,
+        espesorVidrioMm: Number(a.espesorVidrioMm || (tipoVidrio === 'SIMPLE' ? 4 : 8)),
+        composicionVidrio: a.composicionVidrio || (tipoVidrio === 'DVH' ? 'DVH 4+9+4' : 'Float 4mm'),
+        colorAluminio: a.colorAluminio || 'Blanco Pintado',
+        lineaSistema: a.lineaSistema || 'MODENA',
+        conPremarco: Boolean(a.conPremarco),
+        conTapapremarco: Boolean(a.conTapapremarco),
+        conMosquitero: Boolean(a.conMosquitero),
+        conTravesano: Boolean(a.conTravesano),
+        osciloBatiente: Boolean(a.osciloBatiente),
+        lowE: Boolean(a.lowE),
+      };
+      const despiece = calcularDespieceModena(payload);
+      const cot = await this.cotizarItemParaPortal(companyId, payload);
+
+      const ab = new AberturaObra();
+      ab.etiqueta = a.etiqueta || `V-${String(idx + 1).padStart(2, '0')}`;
+      ab.ubicacionObra = a.ubicacionObra || 'General';
+      ab.tipologia = tip;
+      ab.anchoMm = payload.anchoMm;
+      ab.altoMm = payload.altoMm;
+      ab.cantidad = cant;
+      ab.colorAluminio = payload.colorAluminio;
+      ab.tipoVidrio = tipoVidrio;
+      ab.composicionVidrio = payload.composicionVidrio;
+      ab.conPremarco = payload.conPremarco;
+      ab.conTapapremarco = payload.conTapapremarco;
+      ab.conMosquitero = payload.conMosquitero;
+      ab.conTravesano = payload.conTravesano;
+      ab.osciloBatiente = payload.osciloBatiente;
+      ab.precioUnitario = cot.precioUnitario;
+      ab.costoUnitario = cot.costoUnitario;
+      ab.despieceJson = {
+        ...despiece,
+        personalizacion: {
+          lineaSistema: payload.lineaSistema,
+          lowE: payload.lowE,
+          eficiencia: cot.eficiencia,
+        },
+      } as any;
+
+      precioSum += Number(ab.precioUnitario) * cant;
+      costoSum += Number(ab.costoUnitario) * cant;
+      pesoSum += cot.pesoAluminioKg * cant;
+      areaSum += cot.areaVidrioM2 * cant;
+      aberturas.push(ab);
+    }
+
+    const ds = dto.datosSolicitudJson && typeof dto.datosSolicitudJson === 'object' ? { ...dto.datosSolicitudJson } : {};
+    const calc = calcularTotalComercialObra(precioSum, ds.condicionesPresupuesto);
+    ds.condicionesPresupuesto = {
+      ...(ds.condicionesPresupuesto || {}),
+      subtotalAberturasArs: calc.subtotalAberturas,
+    };
+
+    obraVirtual.aberturas = aberturas;
+    obraVirtual.precioTotal = calc.totalFinal;
+    obraVirtual.subtotalCosto = Math.round(costoSum * 100) / 100;
+    obraVirtual.pesoTotalAluminioKg = Math.round(pesoSum * 100) / 100;
+    obraVirtual.superficieTotalVidrioM2 = Math.round(areaSum * 100) / 100;
+    obraVirtual.datosSolicitudJson = ds;
+
+    return obraVirtual;
+  }
+
+  async previewWhatsappExpress(
+    companyId: string,
+    dto: {
+      nombreObra?: string;
+      clienteNombre?: string;
+      telefono?: string;
+      condicionesPresupuesto?: any;
+      aberturas: Array<{
+        etiqueta: string;
+        tipologia: string;
+        anchoMm: number;
+        altoMm: number;
+        cantidad: number;
+        colorAluminio?: string;
+        composicionVidrio?: string;
+        precioUnitario?: number;
+      }>;
+      precioTotal?: number;
+    },
+  ) {
+    const empresa = await this.companiesService.obtenerPorId(companyId);
+    const aberturas = dto.aberturas || [];
+    const subtotal = aberturas.reduce(
+      (s, a) => s + Number(a.precioUnitario || 0) * Math.max(1, Number(a.cantidad || 1)),
+      0,
+    );
+    const calc = calcularTotalComercialObra(subtotal, dto.condicionesPresupuesto);
+    const total = Number(dto.precioTotal || calc.totalFinal);
+    const mensajeWhatsapp = armarMensajeWhatsappPresupuesto({
+      codigo: 'BORRADOR',
+      nombreObra: dto.nombreObra || 'Presupuesto Módena',
+      clienteNombre: dto.clienteNombre,
+      aberturas,
+      precioTotal: total,
+      validezDias: dto.condicionesPresupuesto?.validezDias || 15,
+      plazoEntregaDias: dto.condicionesPresupuesto?.plazoEntregaDias || 20,
+      condicionPago: dto.condicionesPresupuesto?.condicionPago,
+      linkPortal: process.env.PORTAL_URL || 'http://localhost:3301',
+      nombreEmpresa: empresa?.name || 'Carpintería de Aluminio Módena',
+    });
+    return {
+      mensajeWhatsapp,
+      ...armarWhatsappUrlPresupuesto(dto.telefono, mensajeWhatsapp),
+    };
+  }
+
   private async recalcularTotalesObra(companyId: string, obraId: string) {
     const obra = await this.obraRepo.findOne({ where: { id: obraId, companyId }, relations: ['aberturas'] });
     if (!obra) throw new NotFoundException('Obra no encontrada');

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import * as QRCode from 'qrcode';
 import { Auth } from '../auth/decorators/auth.decorator';
@@ -88,6 +88,24 @@ export class CarpinteriaPdfController {
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(html);
+  }
+
+  @Post('preview-presupuesto')
+  async previewPresupuesto(
+    @GetUser() user: User,
+    @Body() body: any,
+    @Res() res: Response,
+  ) {
+    const obraVirtual = await this.obrasService.armarObraVirtualExpress(user.companyId!, body || {});
+    const empresa = await this.companiesService.miEmpresa(user);
+    const membrete = [empresa?.name, empresa?.direccion, empresa?.telefono, empresa?.cuit ? `CUIT ${empresa.cuit}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    const tipo: TipoPdfCarpinteria = body?.tipo === 'pedido-vidrios' ? 'pedido-vidrios' : 'presupuesto';
+    const pdf = await this.pdfService.generar(obraVirtual, tipo, membrete || empresa.name);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="Presupuesto-Rapido-${tipo}.pdf"`);
+    res.send(pdf);
   }
 
   @Get(':obraId/:tipo')

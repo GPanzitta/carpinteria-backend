@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Obra } from '../obras/entities/obra.entity';
 import { PanolService } from '../panol/panol.service';
+import { buscarPerfilCatalogo } from '../modena/catalogos-extrusoras';
 import {
   CorteRequeridoInput,
   OpcionesOptimizacion,
@@ -62,11 +63,14 @@ export class OptimizadorService {
     for (const obra of obras) {
       for (const ab of obra.aberturas || []) {
         const cantAb = Math.max(1, ab.cantidad || 1);
+        const linea = (ab.despieceJson as any)?.personalizacion?.lineaSistema || (ab.despieceJson as any)?.lineaSistema;
         for (const perf of ab.despieceJson?.perfiles || []) {
+          const info = buscarPerfilCatalogo(perf.codigo, linea);
           cortes.push({
             codigoPerfil: perf.codigo,
             descripcionPerfil: perf.descripcion,
             colorAluminio: ab.colorAluminio || 'Blanco Pintado',
+            largoBarraMm: info?.largoBarraMm ?? (ab.despieceJson as any)?.largoBarraMm,
             medidaMm: perf.medidaMm,
             cantidad: (perf.cantidad || 1) * cantAb,
             corte: perf.corte,

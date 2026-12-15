@@ -59,4 +59,99 @@ describe('Motor Paramétrico Aluar Módena (Modena.pdf)', () => {
     expect(tablilla!.medidaMm).toBe(547); // (1400/2) - 153
     expect(tablilla!.cantidad).toBeGreaterThanOrEqual(36);
   });
+
+  it('emite perfiles, pesos reales y largos de barra auténticos para Aluar A30 New, Hydro Rotonda 640 / HA62, Fexa Patagonia Plus y Alcemar Mediterránea', () => {
+    const a30 = calcularDespieceModena({
+      tipologia: 'VCDVH',
+      lineaSistema: 'A30_NEW',
+      anchoMm: 1800,
+      altoMm: 1400,
+      tipoVidrio: 'DVH',
+      conPremarco: true,
+    });
+    expect(a30.extrusora).toBe('ALUAR');
+    expect(a30.largoBarraMm).toBe(6000);
+    expect(a30.perfiles.some((p) => p.codigo === '6036')).toBe(true);
+    expect(a30.perfiles.some((p) => p.codigo === '6037')).toBe(true);
+    expect(a30.perfiles.some((p) => p.codigo === '6071')).toBe(true);
+    expect(a30.perfiles.some((p) => p.codigo === '6021')).toBe(true);
+
+    const hydroR640 = calcularDespieceModena({
+      tipologia: 'VCDVH',
+      lineaSistema: 'HYDRO_ROTONDA_640',
+      anchoMm: 1800,
+      altoMm: 1400,
+      tipoVidrio: 'DVH',
+      conPremarco: true,
+    });
+    expect(hydroR640.extrusora).toBe('HYDRO');
+    expect(hydroR640.largoBarraMm).toBe(6020);
+    expect(hydroR640.perfiles.some((p) => p.codigo === 'ADR 63')).toBe(true);
+    expect(hydroR640.perfiles.some((p) => p.codigo === 'ADR 374')).toBe(true);
+    expect(hydroR640.perfiles.some((p) => p.codigo === 'ADR 230')).toBe(true);
+
+    const fexa = calcularDespieceModena({
+      tipologia: 'VCDVH',
+      lineaSistema: 'FEXA_PATAGONIA',
+      anchoMm: 1800,
+      altoMm: 1400,
+      tipoVidrio: 'DVH',
+    });
+    expect(fexa.extrusora).toBe('FEXA');
+    expect(fexa.perfiles.some((p) => p.codigo === '03401')).toBe(true);
+    expect(fexa.perfiles.some((p) => p.codigo === '03433')).toBe(true);
+
+    const fexaAbrir = calcularDespieceModena({
+      tipologia: 'VAR',
+      lineaSistema: 'FEXA_PATAGONIA',
+      anchoMm: 900,
+      altoMm: 1200,
+      tipoVidrio: 'DVH',
+    });
+    expect(fexaAbrir.contravidrio?.codigo).toBe('03425');
+
+    const ha62 = calcularDespieceModena({
+      tipologia: 'VCDVH',
+      lineaSistema: 'HYDRO_HA62',
+      anchoMm: 2000,
+      altoMm: 1400,
+      tipoVidrio: 'DVH',
+    });
+    expect(ha62.extrusora).toBe('HYDRO');
+    expect(ha62.largoBarraMm).toBe(6020);
+    expect(ha62.perfiles.some((p) => p.codigo === 'ADR 1768')).toBe(true);
+
+    const rpt = calcularDespieceModena({
+      tipologia: 'VAR',
+      lineaSistema: 'MODENA_RPT',
+      anchoMm: 850,
+      altoMm: 1200,
+      tipoVidrio: 'DVH',
+    });
+    expect(rpt.perfiles.some((p) => p.codigo === 'RPT-035')).toBe(true);
+    expect(rpt.perfiles.some((p) => p.codigo === 'RPT-036')).toBe(true);
+
+    const alcemar = calcularDespieceModena({
+      tipologia: 'PCDVH',
+      lineaSistema: 'ALCEMAR_MEDITERRANEA',
+      anchoMm: 2000,
+      altoMm: 2100,
+      tipoVidrio: 'DVH',
+    });
+    expect(alcemar.extrusora).toBe('ALCEMAR');
+    expect(alcemar.largoBarraMm).toBe(6150);
+    expect(alcemar.perfiles.some((p) => p.codigo === '554')).toBe(true);
+    expect(alcemar.perfiles.some((p) => p.codigo === '817')).toBe(true);
+
+    const herrero = calcularDespieceModena({
+      tipologia: 'VC',
+      lineaSistema: 'HERRERO',
+      anchoMm: 1500,
+      altoMm: 1100,
+      tipoVidrio: 'SIMPLE',
+    });
+    expect(herrero.perfiles.some((p) => p.codigo === '3501')).toBe(true);
+    expect(herrero.perfiles.some((p) => p.codigo === '3508')).toBe(true);
+    expect(herrero.resumenPeso.pesoAluminioPorUnidadKg).toBeLessThan(a30.resumenPeso.pesoAluminioPorUnidadKg);
+  });
 });

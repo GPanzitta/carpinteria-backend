@@ -6,7 +6,15 @@ import { AccesorioAluminio } from './entities/accesorio-aluminio.entity';
 import { VidrioCarpinteria } from './entities/vidrio-carpinteria.entity';
 import { CalculoAberturaInput, calcularDespieceModena } from './motor-modena.util';
 import { calcularIngenieriaLogikal, type IngenieriaLogikalInput } from './ingenieria-logikal.util';
-import { ACCESORIOS_MODENA_OFICIAL, PERFILES_MAP, PERFILES_MODENA_OFICIAL } from './modena.catalogo';
+import { ACCESORIOS_MODENA_OFICIAL, PERFILES_MODENA_OFICIAL } from './modena.catalogo';
+import {
+  buscarPerfilCatalogo,
+  CATALOGO_LINEAS_EXTRUSORAS,
+  EXTRUSORAS_CATALOGO,
+  MAPA_SISTEMAS_PERFILES,
+  PERFILES_EXTRUSORAS_EXTRA,
+  obtenerRolesSistema,
+} from './catalogos-extrusoras';
 
 const VIDRIOS_DEFAULTS: Array<Partial<VidrioCarpinteria>> = [
   { codigo: 'FLOAT-4', descripcion: 'Float Incoloro 4 mm', tipo: 'SIMPLE', espesorMm: 4, precioM2: 42000, transmitanciaU: 5.8, aislacionDb: 28 },
@@ -30,21 +38,42 @@ export class ModenaService {
   ) {}
 
   private async asegurarPerfilesEmpresa(companyId: string) {
-    const count = await this.perfilRepo.count({ where: { companyId } });
-    if (count === 0) {
+    const existentes = await this.perfilRepo.find({
+      where: { companyId },
+      select: ['id', 'codigo', 'linea'],
+    });
+    const keysExistentes = new Set(existentes.map((r) => `${r.linea || 'MODENA'}::${r.codigo}`));
+
+    const catalogoCompleto = [
+      ...PERFILES_MODENA_OFICIAL.map((p) => ({
+        codigo: p.codigo,
+        descripcion: p.descripcion,
+        pesoKgMetro: p.pesoKgMetro,
+        largoBarraMm: p.largoBarraMm,
+        categoria: p.categoria,
+        linea: 'MODENA',
+        extrusora: 'ALUAR',
+      })),
+      ...PERFILES_EXTRUSORAS_EXTRA,
+    ];
+
+    const faltantes = catalogoCompleto.filter((p) => !keysExistentes.has(`${p.linea}::${p.codigo}`));
+    if (faltantes.length > 0) {
       await this.perfilRepo.save(
-        PERFILES_MODENA_OFICIAL.map((p) =>
+        faltantes.map((p) =>
           this.perfilRepo.create({
             companyId,
+            extrusora: p.extrusora,
             codigo: p.codigo,
             descripcion: p.descripcion,
             pesoKgMetro: p.pesoKgMetro,
             largoBarraMm: p.largoBarraMm,
             categoria: p.categoria,
-            linea: 'MODENA',
+            linea: p.linea,
             activo: true,
           }),
         ),
+        { chunk: 100 },
       );
     }
   }
@@ -68,14 +97,30 @@ export class ModenaService {
     }
   }
 
-  async listarPerfiles(companyId: string) {
+  async listarPerfiles(companyId: string, filtros?: { linea?: string; extrusora?: string }) {
     await this.asegurarPerfilesEmpresa(companyId);
-    return this.perfilRepo.find({ where: { companyId, activo: true }, order: { codigo: 'ASC' } });
+    const where: any = { companyId, activo: true };
+    if (filtros?.linea && filtros.linea !== 'TODAS') where.linea = filtros.linea.toUpperCase();
+    if (filtros?.extrusora && filtros.extrusora !== 'TODAS') where.extrusora = filtros.extrusora.toUpperCase();
+    return this.perfilRepo.find({ where, order: { extrusora: 'ASC', linea: 'ASC', codigo: 'ASC' } });
   }
 
-  async actualizarPerfil(companyId: string, codigo: string, dto: { precioKgOverride?: number | null; largoBarraMm?: number }) {
+  obtenerCatalogosExtrusoras() {
+    return {
+      extrusoras: EXTRUSORAS_CATALOGO,
+      lineas: Object.values(CATALOGO_LINEAS_EXTRUSORAS),
+      rolesPorLinea: MAPA_SISTEMAS_PERFILES,
+    };
+  }
+
+  async actualizarPerfil(
+    companyId: string,
+    codigo: string,
+    dto: { precioKgOverride?: number | null; largoBarraMm?: number; linea?: string },
+  ) {
     await this.asegurarPerfilesEmpresa(companyId);
-    const item = await this.perfilRepo.findOne({ where: { companyId, codigo } });
+    const where: any = dto.linea ? { companyId, codigo, linea: dto.linea } : { companyId, codigo };
+    const item = await this.perfilRepo.findOne({ where });
     if (!item) throw new NotFoundException(`Perfil ${codigo} no encontrado`);
     if (dto.precioKgOverride !== undefined) item.precioKgOverride = dto.precioKgOverride;
     if (dto.largoBarraMm !== undefined) item.largoBarraMm = dto.largoBarraMm;
@@ -130,21 +175,31 @@ export class ModenaService {
   }
 
   /**
-   * Calcula uniones modulares Módena (Modena.pdf págs. 73-76):
-   * 6213 (acople plano), 6261 (columna reforzada), 6262 (90°), 6265 (135°).
+   * Calcula uniones modulares adaptadas a la extrusora y línea elegida.
    */
   calcularAcopleCompuesto(dto: {
     modulos: CalculoAberturaInput[];
-    codigoAcople: '6213' | '6261' | '6262' | '6265';
+    codigoAcople: '6213' | '6261' | '6262' | '6265' | string;
     altoUnionMm: number;
+    lineaSistema?: string;
   }) {
-    const despieces = (dto.modulos || []).map((m) => calcularDespieceModena(m));
+    const linea = dto.lineaSistema || dto.modulos?.[0]?.lineaSistema || 'MODENA';
+    const roles = obtenerRolesSistema(linea);
+    const codMap: Record<string, string> = {
+      '6213': roles.acoplePlano,
+      '6261': roles.acopleColumna,
+      '6262': roles.acople90,
+      '6265': roles.acople135,
+    };
+    const codigoReal = codMap[dto.codigoAcople] ?? dto.codigoAcople;
+    const despieces = (dto.modulos || []).map((m) => calcularDespieceModena({ ...m, lineaSistema: m.lineaSistema || linea }));
     const cantAcoples = Math.max(1, despieces.length - 1);
-    const perfilAcople = PERFILES_MAP.get(dto.codigoAcople);
+    const perfilAcople = buscarPerfilCatalogo(codigoReal, linea);
     const pesoAcopleKg = Math.round(((dto.altoUnionMm / 1000) * (perfilAcople?.pesoKgMetro ?? 0.5) * cantAcoples) * 100) / 100;
     return {
-      codigoAcople: dto.codigoAcople,
-      descripcionAcople: perfilAcople?.descripcion ?? `Acople ${dto.codigoAcople}`,
+      lineaSistema: linea,
+      codigoAcople: codigoReal,
+      descripcionAcople: perfilAcople?.descripcion ?? `Acople ${codigoReal}`,
       cantidadPerfilesAcople: cantAcoples,
       medidaMm: Math.round(dto.altoUnionMm),
       corte: '90-90',

@@ -43,6 +43,35 @@ describe('Optimizador de Corte 1D y Banco de Retazos', () => {
     expect(csv).toContain('RETAZO(RET-6200-1650)');
     expect(csv).toContain('6200;Blanco Pintado');
   });
+
+  it('respeta largo de barra específico por extrusora (Hydro 6020 mm y Alcemar 6150 mm)', () => {
+    const res = optimizarCortes1D([
+      {
+        etiquetaAbertura: 'V-HYD',
+        codigoPerfil: 'ADR 63',
+        colorAluminio: 'Negro Anodizado',
+        largoBarraMm: 6020,
+        medidaMm: 2990,
+        corte: '90-90',
+        cantidad: 2,
+      },
+      {
+        etiquetaAbertura: 'V-ALC',
+        codigoPerfil: '554',
+        colorAluminio: 'Gris Grafito',
+        largoBarraMm: 6150,
+        medidaMm: 3050,
+        corte: '90-90',
+        cantidad: 2,
+      },
+    ]);
+
+    const gHydro = res.grupos.find((g) => g.codigoPerfil === 'ADR 63');
+    const gAlcemar = res.grupos.find((g) => g.codigoPerfil === '554');
+    expect(gHydro?.planBarras[0].largoInicialMm).toBe(6020);
+    expect(gAlcemar?.planBarras[0].largoInicialMm).toBe(6150);
+    expect(res.totalBarrasNuevas).toBe(2);
+  });
 });
 
 describe('Optimizador de Corte 2D de Planchas de Vidrio', () => {

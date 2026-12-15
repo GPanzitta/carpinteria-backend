@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 import { User } from '../auth/entities/user.entity';
@@ -11,16 +11,25 @@ import type { IngenieriaLogikalInput } from './ingenieria-logikal.util';
 export class ModenaController {
   constructor(private readonly modenaService: ModenaService) {}
 
+  @Get('extrusoras')
+  listarExtrusoras() {
+    return this.modenaService.obtenerCatalogosExtrusoras();
+  }
+
   @Get('perfiles')
-  listarPerfiles(@GetUser() user: User) {
-    return this.modenaService.listarPerfiles(user.companyId!);
+  listarPerfiles(
+    @GetUser() user: User,
+    @Query('linea') linea?: string,
+    @Query('extrusora') extrusora?: string,
+  ) {
+    return this.modenaService.listarPerfiles(user.companyId!, { linea, extrusora });
   }
 
   @Patch('perfiles/:codigo')
   actualizarPerfil(
     @GetUser() user: User,
     @Param('codigo') codigo: string,
-    @Body() body: { precioKgOverride?: number | null; largoBarraMm?: number },
+    @Body() body: { precioKgOverride?: number | null; largoBarraMm?: number; linea?: string },
   ) {
     return this.modenaService.actualizarPerfil(user.companyId!, codigo, body);
   }

@@ -1,6 +1,6 @@
 import { calcularDespieceModena, type CalculoAberturaInput, type TipologiaModena } from './motor-modena.util';
 import { calcularIngenieriaLogikal, LINEAS_SISTEMA, type LineaSistemaAluminio } from './ingenieria-logikal.util';
-import { PERFILES_MAP } from './modena.catalogo';
+import { buscarPerfilCatalogo, normalizarLineaSistema } from './catalogos-extrusoras';
 
 export type DisposicionCompuesta = 'HORIZONTAL' | 'VERTICAL';
 export type CodigoAcopleCompuesto = '6213' | '6261' | '6262' | '6265';
@@ -82,8 +82,7 @@ export function evaluarEficienciaTermicaAcustica(input: {
   osciloBatiente?: boolean;
   alturaEdificioM?: number;
 }): EficienciaAberturaResult {
-  const linea = ((input.lineaSistema || 'MODENA').toUpperCase() as LineaSistemaAluminio);
-  const lineaKey: LineaSistemaAluminio = LINEAS_SISTEMA[linea] ? linea : 'MODENA';
+  const lineaKey: LineaSistemaAluminio = normalizarLineaSistema(input.lineaSistema);
   const tipoVidrio = input.tipoVidrio === 'SIMPLE' ? 'SIMPLE' : input.tipoVidrio === 'TABLILLA' ? 'TABLILLA' : 'DVH';
 
   const ing = calcularIngenieriaLogikal({
@@ -110,12 +109,23 @@ export function evaluarEficienciaTermicaAcustica(input: {
     uw <= 1.85 ? 'A+' : uw <= 2.25 ? 'A' : uw <= 3.0 ? 'B' : uw <= 4.0 ? 'C' : 'D';
 
   const baseDb = dbBaseVidrio(tipoVidrio, input.composicionVidrio);
-  const ajusteLineaDb = lineaKey === 'MODENA_RPT' || lineaKey === 'A30_NEW' ? 2 : lineaKey === 'HERRERO' ? -2 : 0;
+  const esAltaPrestacion = ['MODENA_RPT', 'A30_NEW', 'HYDRO_HA62', 'ALCEMAR_MEDITERRANEA', 'FEXA_PATAGONIA'].includes(lineaKey);
+  const ajusteLineaDb = esAltaPrestacion ? 2 : lineaKey === 'HERRERO' ? -2 : 0;
   const ajusteSistemaDb = esFijo ? 3 : esCorrediza ? -1 : input.osciloBatiente ? 2 : 1;
   const ajustePersianaDb = input.persianaCajon ? 1 : 0;
   const aislacionAcusticaDb = Math.max(22, Math.min(44, baseDb + ajusteLineaDb + ajusteSistemaDb + ajustePersianaDb));
 
-  let hermeticidad = lineaKey === 'A30_NEW' ? 92 : lineaKey === 'MODENA_RPT' ? 90 : lineaKey === 'HERRERO' ? 62 : 80;
+  const mapaHermeticidad: Record<LineaSistemaAluminio, number> = {
+    A30_NEW: 92,
+    HYDRO_HA62: 91,
+    MODENA_RPT: 90,
+    ALCEMAR_MEDITERRANEA: 89,
+    FEXA_PATAGONIA: 88,
+    HYDRO_ROTONDA_640: 82,
+    MODENA: 80,
+    HERRERO: 62,
+  };
+  let hermeticidad = mapaHermeticidad[lineaKey] ?? 80;
   if (esFijo) hermeticidad += 6;
   else if (!esCorrediza) hermeticidad += 4;
   else hermeticidad -= 4;
@@ -183,7 +193,7 @@ export function calcularGeometriaCompuesta(
   const list = modulos.length ? modulos : [{ anchoMm: 1500, altoMm: 1100 }];
   const cantAcoples = Math.max(0, list.length - 1);
   const espMm = ESPESOR_ACOPLE_MM[codigoAcople] ?? 40;
-  const perfilAcople = PERFILES_MAP.get(codigoAcople);
+  const perfilAcople = buscarPerfilCatalogo(codigoAcople);
 
   const anchoTotalMm =
     disposicion === 'HORIZONTAL'
@@ -226,7 +236,8 @@ export function fusionarDespieceCompuesto(
   despiecesModulos: Array<ReturnType<typeof calcularDespieceModena>>,
 ) {
   const perfiles = despiecesModulos.flatMap((d) => d.perfiles);
-  const perfilAcople = PERFILES_MAP.get(baseProps.codigoAcople);
+  const linea = despiecesModulos[0]?.lineaSistema;
+  const perfilAcople = buscarPerfilCatalogo(baseProps.codigoAcople, linea);
   if (baseProps.cantAcoples > 0) {
     const pesoUnit = Math.round(((baseProps.longitudUnionMm / 1000) * (perfilAcople?.pesoKgMetro ?? 0.65)) * 100) / 100;
     perfiles.push({
@@ -260,6 +271,9 @@ export function fusionarDespieceCompuesto(
 
   return {
     tipologia: baseProps.tipologia,
+    lineaSistema: despiecesModulos[0]?.lineaSistema ?? 'MODENA',
+    extrusora: despiecesModulos[0]?.extrusora ?? 'ALUAR',
+    largoBarraMm: despiecesModulos[0]?.largoBarraMm ?? 6000,
     anchoMm: baseProps.anchoTotalMm,
     altoMm: baseProps.altoTotalMm,
     cantidad: baseProps.cantidad,

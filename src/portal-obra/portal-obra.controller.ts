@@ -26,6 +26,7 @@ import { ObrasService } from '../obras/obras.service';
 import { CarpinteriaPdfService } from '../carpinteria-pdf/carpinteria-pdf.service';
 import { formatoDeFoto } from '../common/tipo-archivo.util';
 import { calcularBeneficiosVolumenObra, type PackComercialId } from '../modena/evaluacion-tecnica.util';
+import { CATALOGO_LINEAS_EXTRUSORAS, EXTRUSORAS_CATALOGO } from '../modena/catalogos-extrusoras';
 
 /** Endpoints públicos por token para el portal del cliente / arquitecto (sin JWT). */
 @Controller('portal-obra')
@@ -42,6 +43,14 @@ export class PortalObraController {
     private readonly obrasService: ObrasService,
     private readonly pdfService: CarpinteriaPdfService,
   ) {}
+
+  @Get('extrusoras')
+  extrusorasPublicas() {
+    return {
+      extrusoras: EXTRUSORAS_CATALOGO,
+      lineas: Object.values(CATALOGO_LINEAS_EXTRUSORAS),
+    };
+  }
 
   @Get('opiniones/publicas')
   async opinionesPublicas() {

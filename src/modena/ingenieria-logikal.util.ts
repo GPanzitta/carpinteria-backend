@@ -1,60 +1,45 @@
 import { calcularDespieceModena, type CalculoAberturaInput } from './motor-modena.util';
+import {
+  CATALOGO_LINEAS_EXTRUSORAS,
+  normalizarLineaSistema,
+  type ExtrusoraId,
+  type LineaSistemaAluminio,
+} from './catalogos-extrusoras';
 
-export type LineaSistemaAluminio = 'MODENA' | 'A30_NEW' | 'HERRERO' | 'MODENA_RPT';
+export type { LineaSistemaAluminio, ExtrusoraId };
 
 export interface LineaSistemaSpec {
   codigo: LineaSistemaAluminio;
+  extrusora: ExtrusoraId;
   nombre: string;
   espesorMarcoMm: number;
+  largoBarraMm: number;
   ufMarco: number; // W/m2K
   ixEncuentroCm4: number;
   anchoMarcoVisualMm: number;
+  factorExtrusionPrecio: number;
   factorCostoMaterial: number;
   notaIngenieria: string;
 }
 
-export const LINEAS_SISTEMA: Record<LineaSistemaAluminio, LineaSistemaSpec> = {
-  MODENA: {
-    codigo: 'MODENA',
-    nombre: 'Aluar Módena (45 mm)',
-    espesorMarcoMm: 45,
-    ufMarco: 3.6,
-    ixEncuentroCm4: 18.2,
-    anchoMarcoVisualMm: 52,
-    factorCostoMaterial: 1.0,
-    notaIngenieria: 'Sistema estándar de prestaciones medias/altas con corte a 45° o 90°.',
-  },
-  A30_NEW: {
-    codigo: 'A30_NEW',
-    nombre: 'Aluar A30 New (64 mm)',
-    espesorMarcoMm: 64,
-    ufMarco: 3.1,
-    ixEncuentroCm4: 42.5,
-    anchoMarcoVisualMm: 64,
-    factorCostoMaterial: 1.38,
-    notaIngenieria: 'Alta prestación para grandes luces, paños pesados y pisos elevados.',
-  },
-  MODENA_RPT: {
-    codigo: 'MODENA_RPT',
-    nombre: 'Aluar Módena RPT (Ruptura Puente Térmico)',
-    espesorMarcoMm: 53,
-    ufMarco: 2.1,
-    ixEncuentroCm4: 21.4,
-    anchoMarcoVisualMm: 55,
-    factorCostoMaterial: 1.46,
-    notaIngenieria: 'Varillas de poliamida PA66 25% FV: elimina condensación y mejora eficiencia.',
-  },
-  HERRERO: {
-    codigo: 'HERRERO',
-    nombre: 'Aluar Herrero Pesado (38 mm)',
-    espesorMarcoMm: 38,
-    ufMarco: 4.8,
-    ixEncuentroCm4: 11.0,
-    anchoMarcoVisualMm: 45,
-    factorCostoMaterial: 0.78,
-    notaIngenieria: 'Línea económica tradicional para vanos chicos y ambientes secundarios.',
-  },
-};
+export const LINEAS_SISTEMA: Record<LineaSistemaAluminio, LineaSistemaSpec> = Object.fromEntries(
+  Object.entries(CATALOGO_LINEAS_EXTRUSORAS).map(([k, v]) => [
+    k,
+    {
+      codigo: v.codigo,
+      extrusora: v.extrusora,
+      nombre: v.nombre,
+      espesorMarcoMm: v.espesorMarcoMm,
+      largoBarraMm: v.largoBarraMm,
+      ufMarco: v.ufMarco,
+      ixEncuentroCm4: v.ixEncuentroCm4,
+      anchoMarcoVisualMm: v.anchoMarcoVisualMm,
+      factorExtrusionPrecio: v.factorExtrusionPrecio,
+      factorCostoMaterial: v.factorCostoMaterial,
+      notaIngenieria: v.notaIngenieria,
+    },
+  ]),
+) as Record<LineaSistemaAluminio, LineaSistemaSpec>;
 
 export interface MecanizadoBarra {
   perfil: string;
@@ -68,16 +53,15 @@ export interface MecanizadoBarra {
 }
 
 export interface IngenieriaLogikalInput extends CalculoAberturaInput {
-  lineaSistema?: LineaSistemaAluminio;
+  lineaSistema?: LineaSistemaAluminio | string;
   alturaEdificioM?: number;
   lowE?: boolean;
 }
 
 export function calcularIngenieriaLogikal(input: IngenieriaLogikalInput) {
-  const lineaKey: LineaSistemaAluminio =
-    input.lineaSistema && LINEAS_SISTEMA[input.lineaSistema] ? input.lineaSistema : 'MODENA';
+  const lineaKey: LineaSistemaAluminio = normalizarLineaSistema(input.lineaSistema);
   const spec = LINEAS_SISTEMA[lineaKey];
-  const despiece = calcularDespieceModena(input);
+  const despiece = calcularDespieceModena({ ...input, lineaSistema: lineaKey });
 
   const anchoM = Math.max(0.3, (input.anchoMm || 1200) / 1000);
   const altoM = Math.max(0.3, (input.altoMm || 1100) / 1000);
@@ -180,7 +164,7 @@ export function calcularIngenieriaLogikal(input: IngenieriaLogikalInput) {
 
   // Programa G-Code / ISO resumido para CNC 3 ejes
   const gcodeLineas = [
-    `(PROGRAMA CNC ALUAR ${lineaKey} - ${input.tipologia} ${input.anchoMm}x${input.altoMm})`,
+    `(PROGRAMA CNC ${spec.extrusora} ${lineaKey} - ${input.tipologia} ${input.anchoMm}x${input.altoMm})`,
     'G21 G90 G17',
     ...mecanizados.slice(0, 14).map((m, i) => {
       const n = (i + 1) * 10;
@@ -192,7 +176,7 @@ export function calcularIngenieriaLogikal(input: IngenieriaLogikalInput) {
   // 4. PrefShop / PrefGest: Desglose Comercial de Costos, Margen y Precio Gremio
   const kgAlu = despiece.resumenPeso?.pesoAluminioPorUnidadKg || 12;
   const m2Vidrio = despiece.vidrios?.reduce((s: number, v: any) => s + Number(v.areaTotalM2 || 0), 0) || areaTotal;
-  const costoAluminioArs = Math.round(kgAlu * 14500 * spec.factorCostoMaterial);
+  const costoAluminioArs = Math.round(kgAlu * 14500 * spec.factorExtrusionPrecio);
   const costoVidrioArs = Math.round(m2Vidrio * (input.tipoVidrio === 'DVH' ? (input.lowE ? 132000 : 98000) : 42000));
   const costoHerrajesArs = Math.round((despiece.accesorios?.length || 4) * 9500);
   const costoManoObraArs = Math.round((costoAluminioArs + costoVidrioArs) * 0.24);

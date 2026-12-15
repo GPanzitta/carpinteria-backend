@@ -15,6 +15,11 @@ import {
   TipologiaModena,
   calcularDespieceModena,
 } from '../modena/motor-modena.util';
+import {
+  buscarPerfilCatalogo,
+  CATALOGO_LINEAS_EXTRUSORAS,
+  normalizarLineaSistema,
+} from '../modena/catalogos-extrusoras';
 import { ACCESORIOS_MAP } from '../modena/modena.catalogo';
 import {
   CodigoAcopleCompuesto,
@@ -82,10 +87,8 @@ export class ObrasService {
   }
 
   private factorLinea(linea?: string): number {
-    if (linea === 'A30_NEW') return 1.38;
-    if (linea === 'MODENA_RPT') return 1.46;
-    if (linea === 'HERRERO') return 0.78;
-    return 1.0;
+    const key = normalizarLineaSistema(linea);
+    return CATALOGO_LINEAS_EXTRUSORAS[key]?.factorExtrusionPrecio ?? 1.0;
   }
 
   private async sincronizarEstadoObra(companyId: string, obraId: string) {
@@ -126,11 +129,16 @@ export class ObrasService {
       this.accRepo.find({ where: { companyId } }),
       this.vidrioRepo.find({ where: { companyId } }),
     ]);
-    const perfilOverMap = new Map(perfilesDb.map((p) => [p.codigo, p.precioKgOverride]));
+    const perfilOverMap = new Map<string, number | null>();
+    for (const p of perfilesDb) {
+      perfilOverMap.set(`${p.linea || 'MODENA'}::${p.codigo}`, p.precioKgOverride);
+      if (!perfilOverMap.has(p.codigo)) perfilOverMap.set(p.codigo, p.precioKgOverride);
+    }
     const accPriceMap = new Map(accsDb.map((a) => [a.codigo, Number(a.precioUnitario)]));
 
+    const lineaDesp = despiece.lineaSistema || 'MODENA';
     const costoAluminio = despiece.perfiles.reduce((sum, p) => {
-      const ov = perfilOverMap.get(p.codigo);
+      const ov = perfilOverMap.get(`${lineaDesp}::${p.codigo}`) ?? perfilOverMap.get(p.codigo);
       const precioKg = (ov ? Number(ov) : Number(cfg.precioKgAluminioBase)) * Number(multColor);
       return sum + p.pesoTotalKg * precioKg;
     }, 0);
@@ -265,6 +273,7 @@ export class ObrasService {
         anchoMm: Number(m.anchoMm || 1000),
         altoMm: Number(m.altoMm || 1000),
         cantidad: 1,
+        lineaSistema: dto.lineaSistema,
         tipoVidrio: vidM,
         espesorVidrioMm: dto.espesorVidrioMm ?? (vidM === 'DVH' ? 8 : 4),
         composicionVidrio: dto.composicionVidrio,
@@ -887,7 +896,8 @@ export class ObrasService {
     } else {
       const despiece = calcularDespieceModena(dto);
       const baseCot = await this.cotizarAbertura(companyId, despiece, tipoVidrio, cfg, dto.composicionVidrio);
-      const factorLinea = this.factorLinea(dto.lineaSistema);
+      const lineaNorm = normalizarLineaSistema(dto.lineaSistema);
+      const factorLinea = this.factorLinea(lineaNorm);
       despieceFinal = despiece;
       costoUnitario = Math.round(baseCot.costoUnitario * factorLinea * 100) / 100;
       precioUnitario = Math.round(baseCot.precioUnitario * factorLinea * 100) / 100;
@@ -897,7 +907,7 @@ export class ObrasService {
         altoMm: dto.altoMm,
         tipoVidrio,
         composicionVidrio: dto.composicionVidrio,
-        lineaSistema: dto.lineaSistema,
+        lineaSistema: lineaNorm,
         lowE: dto.lowE,
         persianaCajon: dto.persianaCajon,
         osciloBatiente: dto.osciloBatiente,
@@ -905,10 +915,12 @@ export class ObrasService {
       });
     }
 
+    const lineaGuardada = normalizarLineaSistema(dto.lineaSistema);
     const despieceConMeta: any = {
       ...despieceFinal,
       personalizacion: {
-        lineaSistema: dto.lineaSistema || 'MODENA',
+        lineaSistema: lineaGuardada,
+        extrusora: CATALOGO_LINEAS_EXTRUSORAS[lineaGuardada].extrusora,
         alturaEdificioM: dto.alturaEdificioM ?? 6,
         lowE: Boolean(dto.lowE),
         manoApertura: dto.manoApertura || 'BILATERAL',
@@ -968,11 +980,13 @@ export class ObrasService {
     if (!ab) throw new NotFoundException('Abertura no encontrada');
     const cfg = await this.obtenerOCrearConfigPrecios(companyId);
 
+    const linea = normalizarLineaSistema(dto.lineaSistema || (ab.despieceJson as any)?.personalizacion?.lineaSistema);
     const payloadCalc = {
       tipologia: dto.tipologia || ab.tipologia,
       anchoMm: Number(dto.anchoMm ?? ab.anchoMm),
       altoMm: Number(dto.altoMm ?? ab.altoMm),
       cantidad: Number(dto.cantidad ?? ab.cantidad ?? 1),
+      lineaSistema: linea,
       tipoVidrio: dto.tipoVidrio ?? ab.tipoVidrio ?? 'DVH',
       espesorVidrioMm: Number(dto.espesorVidrioMm ?? ab.espesorVidrioMm ?? 8),
       colorAluminio: dto.colorAluminio ?? ab.colorAluminio ?? 'Blanco Pintado',
@@ -986,7 +1000,6 @@ export class ObrasService {
 
     const despiece = calcularDespieceModena(payloadCalc);
     const baseCot = await this.cotizarAbertura(companyId, despiece, payloadCalc.tipoVidrio, cfg, dto.composicionVidrio ?? ab.composicionVidrio);
-    const linea = dto.lineaSistema || (ab.despieceJson as any)?.personalizacion?.lineaSistema || 'MODENA';
     const factorLinea = this.factorLinea(linea);
 
     ab.etiqueta = dto.etiqueta ?? ab.etiqueta;
@@ -1013,6 +1026,7 @@ export class ObrasService {
       calidad: (ab.despieceJson as any)?.calidad,
       personalizacion: {
         lineaSistema: linea,
+        extrusora: CATALOGO_LINEAS_EXTRUSORAS[linea].extrusora,
         alturaEdificioM: dto.alturaEdificioM ?? 6,
         lowE: Boolean(dto.lowE),
         manoApertura: dto.manoApertura || 'BILATERAL',
@@ -1235,12 +1249,14 @@ export class ObrasService {
     const cfg = await this.obtenerOCrearConfigPrecios(companyId);
     for (const ab of obra.aberturas ?? []) {
       const prevMeta: any = ab.despieceJson || {};
-      const factor = this.factorLinea(prevMeta?.personalizacion?.lineaSistema);
+      const linea = normalizarLineaSistema(prevMeta?.personalizacion?.lineaSistema || prevMeta?.lineaSistema);
+      const factor = this.factorLinea(linea);
       const despiece = calcularDespieceModena({
         tipologia: ab.tipologia,
         anchoMm: ab.anchoMm,
         altoMm: ab.altoMm,
         cantidad: ab.cantidad,
+        lineaSistema: linea,
         tipoVidrio: ab.tipoVidrio,
         espesorVidrioMm: ab.espesorVidrioMm,
         composicionVidrio: ab.composicionVidrio,
@@ -1257,7 +1273,11 @@ export class ObrasService {
         ...despiece,
         ...(prevMeta?.mes ? { mes: prevMeta.mes } : {}),
         ...(prevMeta?.calidad ? { calidad: prevMeta.calidad } : {}),
-        ...(prevMeta?.personalizacion ? { personalizacion: prevMeta.personalizacion } : {}),
+        personalizacion: {
+          ...(prevMeta?.personalizacion || {}),
+          lineaSistema: linea,
+          extrusora: CATALOGO_LINEAS_EXTRUSORAS[linea].extrusora,
+        },
       } as any;
       ab.costoUnitario = Math.round(baseCot.costoUnitario * factor * 100) / 100;
       ab.precioUnitario = Math.round(baseCot.precioUnitario * factor * 100) / 100;
@@ -1269,13 +1289,39 @@ export class ObrasService {
   async conversionMasivaObra(
     companyId: string,
     obraId: string,
-    dto: { colorAluminio?: string; tipoVidrio?: 'SIMPLE' | 'DVH'; composicionVidrio?: string; conPremarco?: boolean },
+    dto: {
+      lineaSistema?: string;
+      colorAluminio?: string;
+      tipoVidrio?: 'SIMPLE' | 'DVH';
+      composicionVidrio?: string;
+      conPremarco?: boolean;
+    },
   ) {
     const obra = await this.obtenerObra(companyId, obraId);
+    const nuevaLinea = dto.lineaSistema ? normalizarLineaSistema(dto.lineaSistema) : null;
     for (const ab of obra.aberturas ?? []) {
+      const prevMeta: any = ab.despieceJson ? { ...ab.despieceJson } : {};
+      if (nuevaLinea) {
+        const spec = CATALOGO_LINEAS_EXTRUSORAS[nuevaLinea];
+        prevMeta.personalizacion = {
+          ...(prevMeta.personalizacion || {}),
+          lineaSistema: nuevaLinea,
+          extrusora: spec.extrusora,
+        };
+        if (!spec.admiteDvh && ab.tipoVidrio === 'DVH') {
+          ab.tipoVidrio = 'SIMPLE';
+          ab.espesorVidrioMm = 4;
+          ab.composicionVidrio = 'Float 4mm';
+        }
+        if (!spec.admiteOscilo && ab.osciloBatiente) {
+          ab.osciloBatiente = false;
+        }
+        ab.despieceJson = prevMeta;
+      }
       if (dto.colorAluminio) ab.colorAluminio = dto.colorAluminio;
       if (dto.tipoVidrio) {
-        const bloqued = ab.tipologia === 'POR2';
+        const lineaAct = nuevaLinea || normalizarLineaSistema(prevMeta?.personalizacion?.lineaSistema);
+        const bloqued = ab.tipologia === 'POR2' || !CATALOGO_LINEAS_EXTRUSORAS[lineaAct].admiteDvh;
         ab.tipoVidrio = bloqued ? 'SIMPLE' : dto.tipoVidrio;
         ab.espesorVidrioMm = ab.tipoVidrio === 'DVH' ? 8 : 4;
         ab.composicionVidrio =
@@ -1291,12 +1337,15 @@ export class ObrasService {
     const cortes: CorteRequeridoInput[] = [];
     for (const ab of obra.aberturas ?? []) {
       const qtyAb = Math.max(1, ab.cantidad);
+      const linea = (ab.despieceJson as any)?.personalizacion?.lineaSistema || (ab.despieceJson as any)?.lineaSistema;
       for (const p of ab.despieceJson?.perfiles ?? []) {
+        const info = buscarPerfilCatalogo(p.codigo, linea);
         cortes.push({
           etiquetaAbertura: `${ab.etiqueta} (${ab.tipologia})`,
           codigoPerfil: p.codigo,
           descripcionPerfil: p.descripcion,
           colorAluminio: ab.colorAluminio,
+          largoBarraMm: info?.largoBarraMm ?? (ab.despieceJson as any)?.largoBarraMm,
           posicion: p.posicion,
           medidaMm: p.medidaMm,
           corte: p.corte,
@@ -1841,7 +1890,7 @@ export class ObrasService {
       stockMap.set(key, (stockMap.get(key) || 0) + Number(b.barrasDisponibles || 0));
     }
 
-    const reqAluminio = new Map<string, { codigoPerfil: string; descripcion: string; colorAluminio: string; mmTotales: number; kgTotales: number }>();
+    const reqAluminio = new Map<string, { codigoPerfil: string; descripcion: string; colorAluminio: string; largoBarraMm: number; mmTotales: number; kgTotales: number }>();
     const reqAccesorios = new Map<string, { codigo: string; descripcion: string; cantidad: number }>();
     const reqVidrios = new Map<string, { composicion: string; panos: number; areaM2: number }>();
 
@@ -1850,12 +1899,15 @@ export class ObrasService {
         const qtyAb = Math.max(1, ab.cantidad || 1);
         const desp: any = ab.despieceJson || {};
 
+        const linea = desp?.personalizacion?.lineaSistema || desp?.lineaSistema;
         for (const p of desp.perfiles || []) {
+          const info = buscarPerfilCatalogo(p.codigo, linea);
           const key = `${p.codigo}__${ab.colorAluminio}`;
           const prev = reqAluminio.get(key) || {
             codigoPerfil: p.codigo,
             descripcion: p.descripcion || p.posicion,
             colorAluminio: ab.colorAluminio,
+            largoBarraMm: info?.largoBarraMm ?? 6000,
             mmTotales: 0,
             kgTotales: 0,
           };
@@ -1885,7 +1937,8 @@ export class ObrasService {
     }
 
     const aluminio = Array.from(reqAluminio.values()).map((r) => {
-      const barrasRequeridas = Math.ceil((r.mmTotales * 1.08) / 6000);
+      const largoB = r.largoBarraMm || 6000;
+      const barrasRequeridas = Math.ceil((r.mmTotales * 1.08) / largoB);
       const stockActual = stockMap.get(`${r.codigoPerfil}__${r.colorAluminio}`) || 0;
       const barrasAComprar = Math.max(0, barrasRequeridas - stockActual);
       return {

@@ -110,7 +110,7 @@ export class ObrasController {
   conversionMasiva(
     @GetUser() user: User,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { colorAluminio?: string; tipoVidrio?: 'SIMPLE' | 'DVH'; composicionVidrio?: string; conPremarco?: boolean },
+    @Body() body: { lineaSistema?: string; colorAluminio?: string; tipoVidrio?: 'SIMPLE' | 'DVH'; composicionVidrio?: string; conPremarco?: boolean },
   ) {
     return this.obrasService.conversionMasivaObra(user.companyId!, id, body);
   }

@@ -1,13 +1,16 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity('perfiles_aluminio')
-@Index(['companyId', 'codigo'])
+@Index(['companyId', 'linea', 'codigo'])
 export class PerfilAluminio {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
   @Column({ type: 'uuid' })
   companyId: string;
+
+  @Column({ type: 'varchar', length: 30, default: 'ALUAR' })
+  extrusora: string;
 
   @Column({ type: 'varchar', length: 20 })
   codigo: string;

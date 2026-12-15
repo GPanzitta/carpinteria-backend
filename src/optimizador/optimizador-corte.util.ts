@@ -3,6 +3,7 @@ export interface CorteRequeridoInput {
   codigoPerfil: string;
   descripcionPerfil?: string;
   colorAluminio: string;
+  largoBarraMm?: number;
   posicion?: string;
   medidaMm: number;
   corte: '45-45' | '90-90' | '45-90';
@@ -107,6 +108,7 @@ export function optimizarCortes1D(
   for (const [key, itemsGrupo] of gruposMap.entries()) {
     const [codigoPerfil, colorAluminio] = key.split('::');
     const descripcionPerfil = itemsGrupo[0]?.descripcionPerfil ?? `Perfil ${codigoPerfil}`;
+    const largoBarraGrupoMm = Math.max(1000, itemsGrupo[0]?.largoBarraMm ?? largoBarraMm);
 
     // Expandir piezas y ordenar descendente (First-Fit Decreasing)
     const piezas: Array<{ etiquetaAbertura: string; posicion: string; medidaMm: number; corte: '45-45' | '90-90' | '45-90' }> = [];
@@ -136,8 +138,8 @@ export function optimizarCortes1D(
     }> = [];
 
     for (const pieza of piezas) {
-      if (pieza.medidaMm > largoBarraMm) {
-        throw new Error(`La pieza ${codigoPerfil} (${pieza.medidaMm} mm) excede el largo de barra (${largoBarraMm} mm).`);
+      if (pieza.medidaMm > largoBarraGrupoMm) {
+        throw new Error(`La pieza ${codigoPerfil} (${pieza.medidaMm} mm) excede el largo de barra (${largoBarraGrupoMm} mm).`);
       }
 
       // 1. Buscar en barras/retazos ya abiertos (Best-Fit: el que deje menos sobrante)
@@ -193,7 +195,7 @@ export function optimizarCortes1D(
       // 3. Abrir barra nueva estándar
       barrasAbiertas.push({
         origen: 'BARRA_NUEVA',
-        largoInicialMm: largoBarraMm,
+        largoInicialMm: largoBarraGrupoMm,
         largoUsadoMm: pieza.medidaMm,
         cortes: [
           {

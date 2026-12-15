@@ -3,6 +3,7 @@ import type { TDocumentDefinitions } from 'pdfmake/interfaces';
 import { renderizarPdf } from './pdf-render';
 import { Obra } from '../obras/entities/obra.entity';
 import type { ResultadoOptimizacionObra } from '../optimizador/optimizador-corte.util';
+import { CATALOGO_LINEAS_EXTRUSORAS, normalizarLineaSistema } from '../modena/catalogos-extrusoras';
 
 export type TipoPdfCarpinteria = 'presupuesto' | 'orden-corte' | 'pedido-vidrios' | 'remito-obra' | 'certificado-garantia';
 
@@ -131,6 +132,15 @@ export class CarpinteriaPdfService {
     const docCli = dsHead.documento || dsHead.cuitCliente || '';
     const ivaCli = dsHead.condicionIva || '';
     const totalUnidades = aberturas.reduce((s, a) => s + Math.max(1, Number(a.cantidad || 1)), 0);
+    const lineasObraNombres = Array.from(
+      new Set(
+        aberturas.map((a) => {
+          const lin = (a.despieceJson as any)?.personalizacion?.lineaSistema || (a.despieceJson as any)?.lineaSistema;
+          return CATALOGO_LINEAS_EXTRUSORAS[normalizarLineaSistema(lin)]?.nombreCorto || 'Aluar Módena';
+        }),
+      ),
+    );
+    const subtituloSistemas = lineasObraNombres.length ? lineasObraNombres.join(' · ') : 'Aluar / Hydro / Fexa / Alcemar';
 
     const headerBar = (titulo: string, subtitulo: string) => [
       {
@@ -138,7 +148,7 @@ export class CarpinteriaPdfService {
           {
             stack: [
               { text: nombreEmpresa.toUpperCase(), font: 'Montserrat', fontSize: 12, bold: true, color: '#22201D' },
-              { text: 'Sistema Aluar Módena · Carpintería Integral de Aluminio y DVH', font: 'Figtree', fontSize: 8.5, color: '#6B655D' },
+              { text: `Sistemas ${subtituloSistemas} · Carpintería Integral de Aluminio y DVH`, font: 'Figtree', fontSize: 8.5, color: '#6B655D' },
             ],
           },
           {
@@ -539,7 +549,7 @@ export class CarpinteriaPdfService {
           { text: 'Perfil', bold: true, fillColor: '#06305C', color: '#FFFFFF' },
           { text: 'Descripción', bold: true, fillColor: '#06305C', color: '#FFFFFF' },
           { text: 'Color', bold: true, fillColor: '#06305C', color: '#FFFFFF' },
-          { text: 'Barras 6000mm', bold: true, fillColor: '#06305C', color: '#FFFFFF', alignment: 'center' as const },
+          { text: 'Barras', bold: true, fillColor: '#06305C', color: '#FFFFFF', alignment: 'center' as const },
           { text: 'Retazos Pañol', bold: true, fillColor: '#06305C', color: '#FFFFFF', alignment: 'center' as const },
           { text: 'Aprov. %', bold: true, fillColor: '#06305C', color: '#FFFFFF', alignment: 'right' as const },
         ],

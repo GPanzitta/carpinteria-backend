@@ -1,0 +1,132 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { Obra } from '../obras/entities/obra.entity';
+import { PanolService } from '../panol/panol.service';
+import {
+  CorteRequeridoInput,
+  OpcionesOptimizacion,
+  ResultadoOptimizacionObra,
+  exportarPlanCorteCsv,
+  optimizarCortes1D,
+} from './optimizador-corte.util';
+import { optimizarVidrio2D, type PiezaVidrioInput } from './optimizador-vidrio-2d.util';
+
+@Injectable()
+export class OptimizadorService {
+  constructor(
+    private readonly panolService: PanolService,
+    @InjectRepository(Obra)
+    private readonly obraRepo: Repository<Obra>,
+  ) {}
+
+  async simularConRetazosPanol(
+    companyId: string,
+    cortes: CorteRequeridoInput[],
+    opciones: OpcionesOptimizacion = {},
+    usarRetazosPanol = true,
+  ): Promise<ResultadoOptimizacionObra> {
+    const retazos = usarRetazosPanol ? await this.panolService.listarRetazos(companyId, true) : [];
+    return optimizarCortes1D(
+      cortes,
+      retazos.map((r) => ({
+        id: r.id,
+        codigoRetazo: r.codigoRetazo,
+        codigoPerfil: r.codigoPerfil,
+        colorAluminio: r.colorAluminio,
+        largoMm: r.largoMm,
+      })),
+      opciones,
+    );
+  }
+
+  async simularLoteMultiObra(
+    companyId: string,
+    obraIds: string[],
+    usarRetazosPanol = true,
+  ) {
+    if (!obraIds?.length) {
+      return {
+        obrasIncluidas: [],
+        totalCortes: 0,
+        resultado: await this.simularConRetazosPanol(companyId, [], {}, usarRetazosPanol),
+      };
+    }
+
+    const obras = await this.obraRepo.find({
+      where: { companyId, id: In(obraIds) },
+      relations: ['aberturas'],
+    });
+
+    const cortes: CorteRequeridoInput[] = [];
+    for (const obra of obras) {
+      for (const ab of obra.aberturas || []) {
+        const cantAb = Math.max(1, ab.cantidad || 1);
+        for (const perf of ab.despieceJson?.perfiles || []) {
+          cortes.push({
+            codigoPerfil: perf.codigo,
+            descripcionPerfil: perf.descripcion,
+            colorAluminio: ab.colorAluminio || 'Blanco Pintado',
+            medidaMm: perf.medidaMm,
+            cantidad: (perf.cantidad || 1) * cantAb,
+            corte: perf.corte,
+            etiquetaAbertura: `${obra.codigo} · ${ab.etiqueta}`,
+          });
+        }
+      }
+    }
+
+    const resultado = await this.simularConRetazosPanol(companyId, cortes, {}, usarRetazosPanol);
+    return {
+      obrasIncluidas: obras.map((o) => ({ id: o.id, codigo: o.codigo, nombreObra: o.nombreObra })),
+      totalCortes: cortes.reduce((s, c) => s + c.cantidad, 0),
+      resultado,
+    };
+  }
+
+  async optimizarVidriosMultiObra(
+    companyId: string,
+    obraIds: string[],
+    anchoPlanchaMm = 3210,
+    altoPlanchaMm = 2400,
+  ) {
+    const obras = obraIds?.length
+      ? await this.obraRepo.find({ where: { companyId, id: In(obraIds) }, relations: ['aberturas'] })
+      : [];
+
+    const piezas: PiezaVidrioInput[] = [];
+    for (const obra of obras) {
+      for (const ab of obra.aberturas || []) {
+        const cantAb = Math.max(1, ab.cantidad || 1);
+        const vidrios = ab.despieceJson?.vidrios || [];
+        if (vidrios.length > 0) {
+          for (const v of vidrios) {
+            piezas.push({
+              obraCodigo: obra.codigo,
+              etiqueta: ab.etiqueta,
+              composicion: ab.composicionVidrio || v.composicion || 'Float 4mm',
+              anchoMm: v.anchoMm,
+              altoMm: v.altoMm,
+              cantidad: (v.cantidad || 1) * cantAb,
+            });
+          }
+        } else if (!String(ab.tipologia || '').toUpperCase().startsWith('POR')) {
+          piezas.push({
+            obraCodigo: obra.codigo,
+            etiqueta: ab.etiqueta,
+            composicion: ab.composicionVidrio || 'Float 4mm',
+            anchoMm: Math.max(200, ab.anchoMm - 90),
+            altoMm: Math.max(200, ab.altoMm - 90),
+            cantidad: cantAb,
+          });
+        }
+      }
+    }
+
+    return optimizarVidrio2D(piezas, anchoPlanchaMm, altoPlanchaMm);
+  }
+
+  generarCsv(resultado: ResultadoOptimizacionObra): string {
+    return exportarPlanCorteCsv(resultado);
+  }
+}

@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: carpinteria-postgres-local
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local}
+      POSTGRES_DB: ${DB_NAME:-carpinteria_local}
+    ports:
+      - "${DB_PORT:-5436}:5432"
+    volumes:
+      - carpinteria_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-carpinteria_local}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  carpinteria_pgdata:

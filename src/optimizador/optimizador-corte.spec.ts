@@ -1,4 +1,5 @@
 import { exportarPlanCorteCsv, optimizarCortes1D } from './optimizador-corte.util';
+import { optimizarVidrio2D } from './optimizador-vidrio-2d.util';
 
 describe('Optimizador de Corte 1D y Banco de Retazos', () => {
   it('reutiliza retazos del pañol antes de abrir barras nuevas de 6000 mm', () => {
@@ -41,5 +42,41 @@ describe('Optimizador de Corte 1D y Banco de Retazos', () => {
     const csv = exportarPlanCorteCsv(res);
     expect(csv).toContain('RETAZO(RET-6200-1650)');
     expect(csv).toContain('6200;Blanco Pintado');
+  });
+});
+
+describe('Optimizador de Corte 2D de Planchas de Vidrio', () => {
+  it('empaqueta con cortes guillotina y rotación sin solapamientos ni desbordes de plancha', () => {
+    const res = optimizarVidrio2D(
+      [
+        { obraCodigo: 'OBR-2026-0005', etiqueta: 'PB-01', composicion: 'DVH 4+9+4', anchoMm: 1118, altoMm: 1931, cantidad: 2 },
+        { obraCodigo: 'OBR-2026-0005', etiqueta: 'V-01', composicion: 'DVH 4+9+4', anchoMm: 918, altoMm: 1235, cantidad: 2 },
+        { obraCodigo: 'OBR-2026-0005', etiqueta: 'V-03', composicion: 'DVH 4+9+4', anchoMm: 668, altoMm: 935, cantidad: 6 },
+        { obraCodigo: 'OBR-2026-0005', etiqueta: 'V-02', composicion: 'DVH 4+9+4', anchoMm: 518, altoMm: 835, cantidad: 4 },
+      ],
+      3210,
+      2400,
+      4,
+    );
+
+    expect(res.totalPiezas).toBe(14);
+    expect(res.totalPlanchas).toBeLessThanOrEqual(2);
+    expect(res.aprovechamientoGlobalPct).toBeGreaterThan(70);
+
+    for (const pl of res.planchas) {
+      for (let i = 0; i < pl.piezas.length; i++) {
+        const a = pl.piezas[i];
+        expect(a.xMm).toBeGreaterThanOrEqual(0);
+        expect(a.yMm).toBeGreaterThanOrEqual(0);
+        expect(a.xMm + a.anchoMm).toBeLessThanOrEqual(pl.anchoPlanchaMm);
+        expect(a.yMm + a.altoMm).toBeLessThanOrEqual(pl.altoPlanchaMm);
+        for (let j = i + 1; j < pl.piezas.length; j++) {
+          const b = pl.piezas[j];
+          const overlapX = a.xMm < b.xMm + b.anchoMm && a.xMm + a.anchoMm > b.xMm;
+          const overlapY = a.yMm < b.yMm + b.altoMm && a.yMm + a.altoMm > b.yMm;
+          expect(overlapX && overlapY).toBe(false);
+        }
+      }
+    }
   });
 });

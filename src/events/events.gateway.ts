@@ -160,7 +160,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     event: string,
     payload: { type: string; message: string; data?: any },
   ): void {
-    this.server.to(`customer:${customerId}`).emit(event, payload);
+    this.server?.to(`customer:${customerId}`).emit(event, payload);
     this.logger.debug(
       `Emitted "${event}" to customer:${customerId} → ${payload.type}:${payload.message}`,
     );
@@ -174,7 +174,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     event: string,
     payload: { type: string; message: string; data?: any },
   ): void {
-    this.server.to(`company:${companyId}`).emit(event, payload);
+    this.server?.to(`company:${companyId}`).emit(event, payload);
     this.logger.debug(
       `Emitted "${event}" to company:${companyId} → ${payload.type}:${payload.message}`,
     );
@@ -187,6 +187,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     event: string,
     payload: { type: string; message: string; data?: any },
   ): void {
-    this.server.emit(event, payload);
+    this.server?.emit(event, payload);
   }
 }

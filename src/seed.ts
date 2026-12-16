@@ -10,11 +10,23 @@ import { Roles } from './enums/roles.enum';
 import { PanolService } from './panol/panol.service';
 import { ObrasService } from './obras/obras.service';
 import { ModenaService } from './modena/modena.service';
+import { PlataformaConfig } from './abono/entities/plataforma-config.entity';
 import { credencialesDelSeed } from './auth/clave-inicial.util';
 
 async function bootstrap() {
+  const creds = credencialesDelSeed({
+    ...process.env,
+    ADMIN_EMAIL: process.env.ADMIN_EMAIL || (process.env.STAGE === 'prod' ? undefined : 'admin@carpinteria.local'),
+  });
+
   const app = await NestFactory.createApplicationContext(AppModule);
   const ds = app.get(DataSource);
+
+  const platRepo = ds.getRepository(PlataformaConfig);
+  const platExists = await platRepo.findOneBy({ id: 1 });
+  if (!platExists) {
+    await platRepo.save(platRepo.create({ id: 1, precio_mensual: 0, tope_ordenes_gratis: 50, dias_gracia: 7 }));
+  }
 
   const roleRepo = ds.getRepository(Role);
   for (const nombre of Object.values(Roles)) {
@@ -37,10 +49,6 @@ async function bootstrap() {
   }
 
   const userRepo = ds.getRepository(User);
-  const creds = credencialesDelSeed({
-    ...process.env,
-    ADMIN_EMAIL: process.env.ADMIN_EMAIL || (process.env.STAGE === 'prod' ? undefined : 'admin@carpinteria.local'),
-  });
   const adminEmail = creds.email;
   const adminPass = creds.password;
   const superRole = await roleRepo.findOne({ where: { nombre: Roles.SUPERADMIN } });

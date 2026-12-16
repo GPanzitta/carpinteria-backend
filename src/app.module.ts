@@ -33,6 +33,7 @@ import { PortalObraModule } from './portal-obra/portal-obra.module';
 import { OperacionesModule } from './operaciones/operaciones.module';
 import { PostventaModule } from './postventa/postventa.module';
 import { FacturacionModule } from './facturacion/facturacion.module';
+import { SolicitudesServicioModule } from './solicitudes-servicio/solicitudes-servicio.module';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { FacturacionModule } from './facturacion/facturacion.module';
     OperacionesModule,
     PostventaModule,
     FacturacionModule,
+    SolicitudesServicioModule,
   ],
   controllers: [AppController],
   providers: [

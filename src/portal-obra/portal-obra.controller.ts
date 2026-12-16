@@ -25,6 +25,9 @@ import { AgendaObra } from '../operaciones/entities/agenda-obra.entity';
 import { GarantiaObra } from '../postventa/entities/garantia-obra.entity';
 import { ObrasService } from '../obras/obras.service';
 import { CarpinteriaPdfService } from '../carpinteria-pdf/carpinteria-pdf.service';
+import { SolicitudesServicioService } from '../solicitudes-servicio/solicitudes-servicio.service';
+import { CrearSolicitudServicioPublicaDto } from '../solicitudes-servicio/dto/solicitud-servicio.dto';
+import { esFotoPublicaPermitida } from '../solicitudes-servicio/solicitud-servicio.util';
 import { formatoDeFoto } from '../common/tipo-archivo.util';
 import { calcularBeneficiosVolumenObra, type PackComercialId } from '../modena/evaluacion-tecnica.util';
 import { CATALOGO_LINEAS_EXTRUSORAS, EXTRUSORAS_CATALOGO } from '../modena/catalogos-extrusoras';
@@ -43,6 +46,7 @@ export class PortalObraController {
     private readonly garRepo: Repository<GarantiaObra>,
     private readonly obrasService: ObrasService,
     private readonly pdfService: CarpinteriaPdfService,
+    private readonly solicitudesServicio: SolicitudesServicioService,
   ) {}
 
   @Get('extrusoras')
@@ -215,7 +219,7 @@ export class PortalObraController {
 
     const fotosObraJson = Array.isArray(body.fotosObra)
       ? body.fotosObra
-          .filter((f: any) => f && typeof f.url === 'string' && f.url.startsWith('/api/portal-obra/foto/'))
+          .filter((f: any) => f && esFotoPublicaPermitida(f.url))
           .slice(0, 6)
           .map((f: any) => ({
             url: String(f.url),
@@ -303,6 +307,17 @@ export class PortalObraController {
       precioTotal: obra.precioTotal,
       beneficiosComerciales: beneficios,
     };
+  }
+
+  /**
+   * Pedido Web desde `/pedir-servicio` (replicando el circuito de Pedidos Web
+   * del taller): registra la solicitud en la bandeja del ERP con número
+   * correlativo `PW-YYYY-NNNN` sin inventar presupuestos automáticos ni crear
+   * una Obra hasta que el operador la acepte.
+   */
+  @Post('solicitudes-servicio')
+  crearSolicitudServicioPublica(@Body() dto: CrearSolicitudServicioPublicaDto) {
+    return this.solicitudesServicio.crearPublica(dto);
   }
 
   @Post('subir-fotos')

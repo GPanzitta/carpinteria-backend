@@ -18,6 +18,7 @@ import { existsSync } from 'fs';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { v2 as cloudinary } from 'cloudinary';
 import { Obra } from '../obras/entities/obra.entity';
 import { Company } from '../companies/entities/company.entity';
 import { AgendaObra } from '../operaciones/entities/agenda-obra.entity';
@@ -310,8 +311,15 @@ export class PortalObraController {
     if (!files?.length) {
       throw new BadRequestException('Seleccioná al menos una foto en formato JPG, PNG, WebP o HEIC.');
     }
+    const usarCloudinary = (process.env.CLOUDINARY_URL ?? '').trim().startsWith('cloudinary://');
+    if (usarCloudinary) {
+      cloudinary.config({ secure: true });
+    }
+    const folderCloud = [process.env.CLOUDINARY_CARPETA?.trim(), 'portal-obras'].filter(Boolean).join('/');
     const dir = join(process.cwd(), 'uploads', 'portal-obras');
-    await mkdir(dir, { recursive: true });
+    if (!usarCloudinary) {
+      await mkdir(dir, { recursive: true });
+    }
     const fotos: Array<{ url: string; nombre: string; formato: string }> = [];
 
     for (const file of files.slice(0, 6)) {
@@ -319,13 +327,33 @@ export class PortalObraController {
       if (!ext) {
         throw new BadRequestException(`El archivo "${file.originalname || 'foto'}" no es una imagen válida (JPG/PNG/WebP/HEIC).`);
       }
-      const archivo = `${randomUUID()}.${ext}`;
-      await writeFile(join(dir, archivo), file.buffer);
-      fotos.push({
-        url: `/api/portal-obra/foto/${archivo}`,
-        nombre: String(file.originalname || `foto.${ext}`).slice(0, 80),
-        formato: ext,
-      });
+      if (usarCloudinary) {
+        const secureUrl = await new Promise<string>((resolve, reject) => {
+          const flujo = cloudinary.uploader.upload_stream(
+            { folder: folderCloud, resource_type: 'image', overwrite: false },
+            (error, resultado) => {
+              if (error || !resultado?.secure_url) {
+                return reject(error ?? new Error('Cloudinary no devolvió URL de imagen'));
+              }
+              resolve(resultado.secure_url);
+            },
+          );
+          flujo.end(file.buffer);
+        });
+        fotos.push({
+          url: secureUrl,
+          nombre: String(file.originalname || `foto.${ext}`).slice(0, 80),
+          formato: ext,
+        });
+      } else {
+        const archivo = `${randomUUID()}.${ext}`;
+        await writeFile(join(dir, archivo), file.buffer);
+        fotos.push({
+          url: `/api/portal-obra/foto/${archivo}`,
+          nombre: String(file.originalname || `foto.${ext}`).slice(0, 80),
+          formato: ext,
+        });
+      }
     }
     return { fotos };
   }

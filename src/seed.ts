@@ -7,11 +7,10 @@ import { Company } from './companies/entities/company.entity';
 import { Role } from './roles/entities/role.entity';
 import { User } from './auth/entities/user.entity';
 import { Roles } from './enums/roles.enum';
-import { PerfilAluminio } from './modena/entities/perfil-aluminio.entity';
-import { AccesorioAluminio } from './modena/entities/accesorio-aluminio.entity';
-import { ACCESORIOS_MODENA_OFICIAL, PERFILES_MODENA_OFICIAL } from './modena/modena.catalogo';
 import { PanolService } from './panol/panol.service';
 import { ObrasService } from './obras/obras.service';
+import { ModenaService } from './modena/modena.service';
+import { credencialesDelSeed } from './auth/clave-inicial.util';
 
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(AppModule);
@@ -38,8 +37,12 @@ async function bootstrap() {
   }
 
   const userRepo = ds.getRepository(User);
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@carpinteria.local';
-  const adminPass = process.env.ADMIN_PASSWORD || 'admin123456';
+  const creds = credencialesDelSeed({
+    ...process.env,
+    ADMIN_EMAIL: process.env.ADMIN_EMAIL || (process.env.STAGE === 'prod' ? undefined : 'admin@carpinteria.local'),
+  });
+  const adminEmail = creds.email;
+  const adminPass = creds.password;
   const superRole = await roleRepo.findOne({ where: { nombre: Roles.SUPERADMIN } });
   const existingUser = await userRepo.findOne({ where: { email: adminEmail } });
   if (!existingUser && superRole) {
@@ -59,43 +62,13 @@ async function bootstrap() {
     );
   }
 
-  // Sembrar catálogo oficial Módena (perfiles + accesorios)
-  const perfilRepo = ds.getRepository(PerfilAluminio);
-  const countPerfiles = await perfilRepo.count({ where: { companyId: company.id } });
-  if (countPerfiles === 0) {
-    await perfilRepo.save(
-      PERFILES_MODENA_OFICIAL.map((p) =>
-        perfilRepo.create({
-          companyId: company.id,
-          codigo: p.codigo,
-          descripcion: p.descripcion,
-          pesoKgMetro: p.pesoKgMetro,
-          largoBarraMm: p.largoBarraMm,
-          categoria: p.categoria,
-          linea: 'MODENA',
-          activo: true,
-        }),
-      ),
-    );
-  }
-
-  const accRepo = ds.getRepository(AccesorioAluminio);
-  const countAcc = await accRepo.count({ where: { companyId: company.id } });
-  if (countAcc === 0) {
-    await accRepo.save(
-      ACCESORIOS_MODENA_OFICIAL.map((a) =>
-        accRepo.create({
-          companyId: company.id,
-          codigo: a.codigo,
-          descripcion: a.descripcion,
-          tipo: a.tipo,
-          unidad: a.unidad,
-          precioUnitario: a.precioReferenciaArs,
-          activo: true,
-        }),
-      ),
-    );
-  }
+  // Sembrar catálogo completo multi-extrusora (Aluar A40/Módena/A30/RPT/Herrero, Hydro, Fexa, Alcemar, Tecnoperfiles PVC)
+  const modenaService = app.get(ModenaService);
+  const [perfilesCargadosList, accesoriosCargadosList, vidriosCargadosList] = await Promise.all([
+    modenaService.listarPerfiles(company.id),
+    modenaService.listarAccesorios(company.id),
+    modenaService.listarVidrios(company.id),
+  ]);
 
   // Sembrar barras y retazos útiles en pañol
   const panolService = app.get(PanolService);
@@ -179,8 +152,9 @@ async function bootstrap() {
 
   console.log('Seed Carpintería Módena completado:', {
     empresa: company.name,
-    perfilesCargados: PERFILES_MODENA_OFICIAL.length,
-    accesoriosCargados: ACCESORIOS_MODENA_OFICIAL.length,
+    perfilesCargados: perfilesCargadosList.length,
+    accesoriosCargados: accesoriosCargadosList.length,
+    vidriosCargados: vidriosCargadosList.length,
   });
   await app.close();
 }

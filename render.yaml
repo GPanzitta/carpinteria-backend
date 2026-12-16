@@ -1,0 +1,47 @@
+# Blueprint de Render para Carpintería Módena Pro (Backend NestJS + Neon PostgreSQL)
+# En Render -> New -> Blueprint, seleccioná el repo `GPanzitta/carpinteria-backend`.
+# Plan `free`: sin costo (se suspende tras 15 min sin tráfico y bloquea salida SMTP 25/465/587).
+# Para producción continua + SMTP propio, cambiar `plan: free` por `plan: starter`.
+
+services:
+  - type: web
+    name: carpinteria-backend
+    runtime: node
+    plan: free
+    region: virginia # us-east-1 (misma región típica que Neon)
+    buildCommand: npm ci && npm run build && npm run db:prepare:dist && npm run seed:auto:dist
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.19.0
+      - key: STAGE
+        value: prod
+      - key: TAREAS_PROGRAMADAS
+        value: apagadas
+      - key: MAIL_TRANSPORT
+        value: json
+      - key: TZ_OFFSET_HORAS
+        value: "-3"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PORTAL_URL
+        sync: false
+      - key: ERP_URL
+        sync: false
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: CLOUDINARY_CARPETA
+        value: carpinteria-prod
